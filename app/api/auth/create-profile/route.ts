@@ -6,6 +6,12 @@ import { parseHumanProof } from '@/lib/human-proof';
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? process.env.SUPABASE_URL ?? '';
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? process.env.SUPABASE_ANON_KEY ?? '';
 
+function isValidDisplayName(value: string) {
+  const normalized = value.trim().replace(/\s+/g, ' ');
+  return /\p{L}/u.test(normalized)
+    && /^[\p{L}\p{M}\p{N}]+(?:[ '\u2019-][\p{L}\p{M}\p{N}]+)*$/u.test(normalized);
+}
+
 export async function POST(request: Request) {
   if (!supabaseUrl || !supabaseAnonKey) {
     return NextResponse.json({ error: 'Configuration Supabase manquante.' }, { status: 503 });
@@ -24,7 +30,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Corps de requête invalide.' }, { status: 400 });
   }
 
-  const displayName = String(body.displayName ?? '').trim() || 'Membre ARAS';
+  const displayName = String(body.displayName ?? '').trim();
+  if (!isValidDisplayName(displayName)) {
+    return NextResponse.json({ error: 'Saisissez un nom valide. Une suite de chiffres seule n’est pas acceptée.' }, { status: 400 });
+  }
   const humanProof = String(body.humanProof ?? '').trim();
 
   const userClient = createClient(supabaseUrl, supabaseAnonKey, {

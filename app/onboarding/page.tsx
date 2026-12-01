@@ -66,11 +66,14 @@ function ageFromBirthdate(value: string) {
 
 function isValidFullName(value: string) {
   const normalized = value.trim().replace(/\s+/g, ' ');
-  return /^\p{L}[\p{L}\p{M}]*(?:\s+\p{L}[\p{L}\p{M}]*)+$/u.test(normalized);
+  // Accept common name separators and digits inside names (e.g. Sylla21),
+  // while rejecting values made only of digits.
+  return /\p{L}/u.test(normalized)
+    && /^[\p{L}\p{M}\p{N}]+(?:[ '\u2019-][\p{L}\p{M}\p{N}]+)*$/u.test(normalized);
 }
 
 function keepNameCharacters(value: string) {
-  return value.replace(/[^\p{L}\p{M}\s]/gu, '').replace(/ {2,}/g, ' ');
+  return value.replace(/[^\p{L}\p{M}\p{N}\s'\u2019-]/gu, '').replace(/ {2,}/g, ' ');
 }
 
 function ChoiceGroup({ label, options, selected, onToggle }: { label: string; options: string[]; selected: string[]; onToggle: (value: string) => void }) {
@@ -447,7 +450,7 @@ export default function OnboardingPage() {
   const saveProfile = async () => {
     if (!user) return;
     if (!isValidFullName(name)) {
-      setMessage('Saisis ton prénom et ton nom, avec des lettres uniquement.');
+      setMessage('Saisis un nom valide. Une suite de chiffres seule n’est pas acceptée.');
       return;
     }
     if (!isAdult) {
@@ -510,7 +513,7 @@ export default function OnboardingPage() {
     }
 
     if (step === 0 && !isValidFullName(name)) {
-      setMessage('Saisis ton prénom et ton nom, avec des lettres uniquement.');
+      setMessage('Saisis un nom valide. Une suite de chiffres seule n’est pas acceptée.');
       return;
     }
 
@@ -619,10 +622,10 @@ export default function OnboardingPage() {
                     maxLength={80}
                     aria-invalid={Boolean(name.trim()) && !isValidFullName(name)}
                     className="mt-2 w-full min-w-0 rounded-2xl border border-[#dfd2c6] bg-[#f8f9fd] px-4 py-3.5 text-base text-[#241c18] outline-none transition placeholder:text-[#9a8b82] focus:border-[#ec3b78] dark:border-white/10 dark:bg-[#1d1f24] dark:text-white dark:placeholder:text-white/35 dark:focus:border-[#ff7ab3]"
-                    placeholder="Prénom Nom"
+                    placeholder="Ton prénom et ton nom"
                   />
-                  <span className="mt-1.5 block text-xs font-normal text-[#8a7d75] dark:text-white/55">Indique ton prénom et ton nom. Les chiffres et caractères spéciaux ne sont pas acceptés.</span>
-                  {Boolean(name.trim()) && !isValidFullName(name) && <span className="mt-1 block text-xs font-semibold text-rose-600" role="alert">Saisis au moins deux noms composés de lettres.</span>}
+                  <span className="mt-1.5 block text-xs font-normal text-[#8a7d75] dark:text-white/55">Les chiffres intégrés au nom sont acceptés, mais pas un champ composé uniquement de chiffres.</span>
+                  {Boolean(name.trim()) && !isValidFullName(name) && <span className="mt-1 block text-xs font-semibold text-rose-600" role="alert">Saisis au moins une lettre et n’utilise que des caractères valides pour un nom.</span>}
                 </label>
 
                 <div className="block text-sm font-bold text-[#625852] dark:text-white/80">
