@@ -7,9 +7,8 @@ const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? process.env.SUPABASE
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? process.env.SUPABASE_ANON_KEY ?? '';
 
 function isValidDisplayName(value: string) {
-  const normalized = value.trim().replace(/\s+/g, ' ');
-  return /\p{L}/u.test(normalized)
-    && /^[\p{L}\p{M}\p{N}]+(?:[ '\u2019-][\p{L}\p{M}\p{N}]+)*$/u.test(normalized);
+  const normalized = value.trim();
+  return Boolean(normalized) && !/^\d+$/.test(normalized.replace(/\s/g, ''));
 }
 
 export async function POST(request: Request) {
@@ -32,7 +31,7 @@ export async function POST(request: Request) {
 
   const displayName = String(body.displayName ?? '').trim();
   if (!isValidDisplayName(displayName)) {
-    return NextResponse.json({ error: 'Saisissez un nom valide. Une suite de chiffres seule n’est pas acceptée.' }, { status: 400 });
+    return NextResponse.json({ error: 'Saisissez un nom ou pseudo différent d’une suite de chiffres.' }, { status: 400 });
   }
   const humanProof = String(body.humanProof ?? '').trim();
 
