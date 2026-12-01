@@ -1730,6 +1730,26 @@ export default function EspacePage() {
     handleMatchMessage(profileId);
   };
 
+  const openActiveConversationProfile = async () => {
+    if (!activeConversationPartnerId) return;
+    setChatActionsOpen(false);
+    const knownProfile = conversationProfiles[activeConversationPartnerId];
+    if (knownProfile) {
+      setProfileDetailPhotoIndex(0);
+      setSelectedProfileDetail(knownProfile);
+      return;
+    }
+    const { data, error } = await supabase.from('profiles_visible').select(PROFILE_CARD_SELECT).eq('id', activeConversationPartnerId).maybeSingle();
+    if (error || !data) {
+      setInfoModal({ title: 'Profil indisponible', message: 'Les détails de ce profil ne sont pas disponibles pour le moment.', confirmLabel: 'OK' });
+      return;
+    }
+    const partnerProfile = toProfile(data as ProfileRow);
+    setConversationProfiles((current) => ({ ...current, [partnerProfile.id]: partnerProfile }));
+    setProfileDetailPhotoIndex(0);
+    setSelectedProfileDetail(partnerProfile);
+  };
+
   const filteredDiscoveryProfiles = discoveryProfiles.filter((profileItem) => {
     if (blockedConversationIds.has(profileItem.id)) return false;
     if (discoveryLikedIds.has(profileItem.id)) return false;
@@ -2521,14 +2541,14 @@ export default function EspacePage() {
                       >
                         <ArrowLeft size={17} />
                       </button>
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#f3e9dc] bg-[#f8f9fd] text-sm font-bold text-[#1a6b68]">
+                      <button type="button" onClick={() => void openActiveConversationProfile()} aria-label={`Voir le profil de ${activeConversationProfile?.display_name || 'cet utilisateur'}`} className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#f3e9dc] bg-[#f8f9fd] text-sm font-bold text-[#1a6b68] transition hover:ring-2 hover:ring-[#ec3b78]/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ec3b78]">
                         {activeConversationProfile?.photo_url ? (
                           <img src={activeConversationProfile.photo_url} alt="" className={'h-full w-full object-cover ' + (activeConversationProfile.blur_profile_photo ? 'scale-110 blur-lg' : '')} />
                         ) : (
                           activeConversationProfile?.display_name?.charAt(0).toUpperCase() || '?'
                         )}
-                      </div>
-                      <div className="min-w-0">
+                      </button>
+                      <button type="button" onClick={() => void openActiveConversationProfile()} className="min-w-0 text-left focus-visible:rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ec3b78]" aria-label={`Voir le profil de ${activeConversationProfile?.display_name || 'cet utilisateur'}`}>
                         <p className="truncate text-sm font-extrabold text-[#241c18]">
                           {activeConversationProfile?.display_name || 'Utilisateur'}
                         </p>
@@ -2536,7 +2556,7 @@ export default function EspacePage() {
                           <span className={`h-2 w-2 rounded-full ${activeConversationProfile?.is_online ? 'bg-[#1a6b68]' : 'bg-[#b8aaa1]'}`} />
                           {activeConversationProfile?.is_online ? 'En ligne' : 'Hors ligne'}
                         </p>}
-                      </div>
+                      </button>
                       <div className="relative ml-auto shrink-0">
                         <button type="button" aria-label="Actions de la conversation" aria-haspopup="menu" aria-expanded={chatActionsOpen} onClick={() => setChatActionsOpen((open) => !open)} className="flex h-10 w-10 items-center justify-center rounded-full text-[#625852] transition hover:bg-[#f8f9fd] hover:text-[#ec3b78] dark:text-white/75 dark:hover:bg-white/10 dark:hover:text-[#ff80b2]"><EllipsisVertical size={21} /></button>
                         {chatActionsOpen && <><button type="button" aria-label="Fermer le menu d’actions" className="fixed inset-0 z-20 cursor-default" onClick={() => setChatActionsOpen(false)} /><div role="menu" className="absolute right-0 top-12 z-30 w-[min(12rem,calc(100vw-5rem))] space-y-0.5 rounded-2xl border border-[#e7e8ee] bg-white p-1.5 shadow-[0_12px_32px_rgba(20,20,30,.16)] dark:border-white/10 dark:bg-[#24242b]"><button type="button" role="menuitem" onClick={() => { setChatActionsOpen(false); if (activeConversationProfile) { setReportReason('comportement'); setReportDescription(''); setReportingProfile(activeConversationProfile); } }} className="flex min-h-11 w-full items-center gap-2 rounded-xl px-2 text-left text-[13px] font-semibold leading-5 text-[#454650] transition hover:bg-[#f8f9fd] hover:text-[#ec3b78] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#ec3b78]/50 dark:text-white/80 dark:hover:bg-white/5"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#ec3b78]/10 text-[#ec3b78] dark:bg-[#ec3b78]/15 dark:text-[#ff80b2]"><Flag size={15} /></span><span>Signaler</span></button><button type="button" role="menuitem" onClick={() => void blockConversationProfile()} className="flex min-h-11 w-full items-center gap-2 rounded-xl px-2 text-left text-[13px] font-semibold leading-5 text-[#b4234a] transition hover:bg-[#fff3f5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-rose-400/50 dark:text-rose-300 dark:hover:bg-rose-500/10"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-rose-50 text-rose-600 dark:bg-rose-500/15 dark:text-rose-300"><Ban size={15} /></span><span>Bloquer</span></button></div></>}
