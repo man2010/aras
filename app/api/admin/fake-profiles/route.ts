@@ -6,8 +6,9 @@ import { timingSafeEqual } from 'node:crypto';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? process.env.SUPABASE_URL ?? '';
 const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? process.env.SUPABASE_ANON_KEY ?? '';
-type FakeProfileQueueRow = { id: string; profile_id: string; photo_url: string; scan_status: string; review_status: string; reason: string | null; celebrity_names: string[]; findings: unknown; scanned_at: string; reviewed_at: string | null; profile: Record<string, unknown>; total_count: number | string };
-type OverdueProfileQueueRow = { case_id: string; audit_id: string; profile_id: string; photo_url: string; reason: string | null; celebrity_names: string[]; findings: unknown; warning_count: number; warning_hours: number; warned_at: string; deadline_at: string; profile: Record<string, unknown>; total_count: number | string };
+type NotificationReceipt = { warning_notification_sent_at: string | null; warning_notification_read_at: string | null; second_warning_notification_sent_at: string | null; second_warning_notification_read_at: string | null };
+type FakeProfileQueueRow = { id: string; profile_id: string; photo_url: string; scan_status: string; review_status: string; reason: string | null; celebrity_names: string[]; findings: unknown; scanned_at: string; reviewed_at: string | null; profile: Record<string, unknown>; total_count: number | string } & Partial<NotificationReceipt>;
+type OverdueProfileQueueRow = { case_id: string; audit_id: string; profile_id: string; photo_url: string; reason: string | null; celebrity_names: string[]; findings: unknown; warning_count: number; warning_hours: number; warned_at: string; deadline_at: string; profile: Record<string, unknown>; total_count: number | string } & NotificationReceipt;
 type WaitingProfileQueueRow = OverdueProfileQueueRow;
 const allowedWarningHours = new Set([24, 48, 72, 96, 168, 336, 504, 720]);
 function warningDeadlinePhrase(hours: number) {
@@ -114,7 +115,7 @@ export async function GET(request: Request) {
       const contact = matchedContacts.get(profileId);
       const profile = { ...((row.profile ?? {}) as Record<string, unknown>), authEmail: contact?.email ?? null, authPhone: contact?.phone ?? null };
       return isEnforcement
-        ? { id, profile_id: profileId, photo_url: row.photo_url, scan_status: 'flagged', review_status: 'warned', reason: row.reason, celebrity_names: row.celebrity_names, findings: row.findings, scanned_at: row.warned_at, reviewed_at: row.warned_at, profile, case_id: row.case_id, warning_count: row.warning_count, warning_hours: row.warning_hours, warned_at: row.warned_at, deadline_at: row.deadline_at }
+        ? { id, profile_id: profileId, photo_url: row.photo_url, scan_status: 'flagged', review_status: 'warned', reason: row.reason, celebrity_names: row.celebrity_names, findings: row.findings, scanned_at: row.warned_at, reviewed_at: row.warned_at, profile, case_id: row.case_id, warning_count: row.warning_count, warning_hours: row.warning_hours, warned_at: row.warned_at, deadline_at: row.deadline_at, warning_notification_sent_at: row.warning_notification_sent_at, warning_notification_read_at: row.warning_notification_read_at, second_warning_notification_sent_at: row.second_warning_notification_sent_at, second_warning_notification_read_at: row.second_warning_notification_read_at }
         : { ...row, profile };
     });
     const { data: latestRun } = await admin.from('profile_photo_audit_runs').select('id,status,profiles_scanned,photos_scanned,flagged_count,error_count,started_at,finished_at').order('started_at', { ascending: false }).limit(1).maybeSingle();
@@ -130,7 +131,7 @@ export async function GET(request: Request) {
     if (error) return NextResponse.json({ error: status === 'overdue' ? 'File des avertissements échus indisponible. Applique la migration de suivi des photos.' : 'File des membres en attente indisponible. Applique la migration de suivi des photos.' }, { status: 503 });
     const rows = (overdue ?? []) as (OverdueProfileQueueRow | WaitingProfileQueueRow)[];
     const total = Number(rows[0]?.total_count ?? 0);
-    const items = await attachAuthContacts(admin, rows.map((row) => ({ id: row.audit_id, profile_id: row.profile_id, photo_url: row.photo_url, scan_status: 'flagged', review_status: 'warned', reason: row.reason, celebrity_names: row.celebrity_names, findings: row.findings, scanned_at: row.warned_at, reviewed_at: row.warned_at, profile: row.profile, case_id: row.case_id, warning_count: row.warning_count, warning_hours: row.warning_hours, warned_at: row.warned_at, deadline_at: row.deadline_at })));
+    const items = await attachAuthContacts(admin, rows.map((row) => ({ id: row.audit_id, profile_id: row.profile_id, photo_url: row.photo_url, scan_status: 'flagged', review_status: 'warned', reason: row.reason, celebrity_names: row.celebrity_names, findings: row.findings, scanned_at: row.warned_at, reviewed_at: row.warned_at, profile: row.profile, case_id: row.case_id, warning_count: row.warning_count, warning_hours: row.warning_hours, warned_at: row.warned_at, deadline_at: row.deadline_at, warning_notification_sent_at: row.warning_notification_sent_at, warning_notification_read_at: row.warning_notification_read_at, second_warning_notification_sent_at: row.second_warning_notification_sent_at, second_warning_notification_read_at: row.second_warning_notification_read_at })));
     return NextResponse.json({ items, page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)), latestRun: latestRun ?? null }, { headers: { 'Cache-Control': 'private, no-store' } });
   }
   const statusKey = status;
@@ -249,17 +250,22 @@ export async function POST(request: Request) {
     if (updateRunError) console.error('[admin/fake-profiles] Could not finish scan run:', updateRunError.message);
     return NextResponse.json({ ok: true, profilesScanned: profiles?.length ?? 0, photosScanned, flaggedCount, errorCount, hasMore: hasMoreInBatch || hasMoreProfiles, profileOffset: nextProfileOffset, photoOffset: 0 });
   }
-  if (payload.action === 'warn_again' || payload.action === 'block_case') {
+  if (payload.action === 'warn_again' || payload.action === 'block_case' || payload.action === 'clear_case') {
     if (typeof payload.caseId !== 'string' || !/^[0-9a-f-]{36}$/i.test(payload.caseId)) return NextResponse.json({ error: 'Dossier de suivi invalide.' }, { status: 400 });
     const { data: enforcementCase, error: caseError } = await admin.from('profile_photo_enforcement_cases').select('id,audit_id,profile_id,photo_url,warning_count,warning_hours,deadline_at,status').eq('id', payload.caseId).maybeSingle();
     if (caseError || !enforcementCase || enforcementCase.status !== 'active') return NextResponse.json({ error: 'Ce dossier de suivi est introuvable ou déjà clôturé.' }, { status: 404 });
-    if (new Date(enforcementCase.deadline_at).getTime() > Date.now()) return NextResponse.json({ error: 'Le délai accordé n’est pas encore écoulé.' }, { status: 409 });
+    if (payload.action === 'warn_again' && new Date(enforcementCase.deadline_at).getTime() > Date.now()) return NextResponse.json({ error: 'Le délai accordé n’est pas encore écoulé.' }, { status: 409 });
     const { data: profile, error: profileError } = await admin.from('profiles').select('id,full_name,onboarding_completed,profile_status,is_active,photo_url,avatar_urls').eq('id', enforcementCase.profile_id).maybeSingle();
     if (profileError || !profile) return NextResponse.json({ error: 'Profil destinataire introuvable.' }, { status: 404 });
     const photoStillPresent = profile.photo_url === enforcementCase.photo_url || (Array.isArray(profile.avatar_urls) && profile.avatar_urls.includes(enforcementCase.photo_url));
-    if (!photoStillPresent) {
-      await admin.from('profile_photo_enforcement_cases').update({ status: 'resolved', resolved_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq('id', enforcementCase.id);
-      return NextResponse.json({ error: 'Le membre a déjà retiré la photo signalée; le dossier vient d’être clôturé.' }, { status: 409 });
+    if (payload.action === 'warn_again' && !photoStillPresent) return NextResponse.json({ error: 'La photo signalée a été retirée. Vérifie le profil puis classe le dossier manuellement.' }, { status: 409 });
+    if (payload.action === 'clear_case') {
+      const reviewedAt = new Date().toISOString();
+      const { error: auditUpdateError } = await admin.from('profile_photo_audits').update({ review_status: 'cleared', reviewed_at: reviewedAt, reviewed_by: auth?.ok ? auth.userId : null }).eq('id', enforcementCase.audit_id);
+      if (auditUpdateError) return NextResponse.json({ error: 'La décision de conformité n’a pas pu être enregistrée.' }, { status: 503 });
+      const { error: caseUpdateError } = await admin.from('profile_photo_enforcement_cases').update({ status: 'resolved', resolved_at: reviewedAt, updated_at: reviewedAt }).eq('id', enforcementCase.id);
+      if (caseUpdateError) return NextResponse.json({ error: 'Le profil est classé conforme, mais le suivi du délai n’a pas pu être clôturé.' }, { status: 503 });
+      return NextResponse.json({ ok: true, reviewStatus: 'cleared' });
     }
     if (payload.action === 'warn_again') {
       if (enforcementCase.warning_count >= 2) return NextResponse.json({ error: 'Le second avertissement a déjà été envoyé. Tu peux maintenant bloquer le compte.' }, { status: 409 });
@@ -277,6 +283,8 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: 'Impossible d’envoyer la notification au membre.' }, { status: 503 });
       }
       const warnedAt = new Date();
+      const { error: updateAuditError } = await admin.from('profile_photo_audits').update({ second_warning_notification_id: notification.id }).eq('id', enforcementCase.audit_id);
+      if (updateAuditError) return NextResponse.json({ error: 'Le second avertissement est envoyé, mais son suivi de lecture n’a pas pu être enregistré.' }, { status: 503 });
       const { error: updateCaseError } = await admin.from('profile_photo_enforcement_cases').update({ warning_count: 2, warning_hours: warningHours, warned_at: warnedAt.toISOString(), deadline_at: new Date(warnedAt.getTime() + warningHours * 60 * 60 * 1000).toISOString(), updated_at: warnedAt.toISOString() }).eq('id', enforcementCase.id);
       if (updateCaseError) return NextResponse.json({ error: 'Le second avertissement est envoyé, mais le délai n’a pas pu être enregistré. Contacte un administrateur.' }, { status: 503 });
       return NextResponse.json({ ok: true, reviewStatus: 'warned', warningCount: 2 });
@@ -296,7 +304,14 @@ export async function POST(request: Request) {
   }
   const { data: audit, error: auditError } = await admin.from('profile_photo_audits').select('id,profile_id,photo_url,scan_status,review_status').eq('id', payload.auditId).maybeSingle();
   if (auditError || !audit || audit.scan_status !== 'flagged') return NextResponse.json({ error: 'Analyse introuvable ou déjà mise à jour.' }, { status: 404 });
+  if (payload.action === 'revoke_compliance') {
+    if (audit.review_status !== 'cleared') return NextResponse.json({ error: 'Seuls les profils classés conformes peuvent revenir dans la file.' }, { status: 409 });
+    const { error: revokeError } = await admin.from('profile_photo_audits').update({ review_status: 'pending', reviewed_at: null, reviewed_by: null }).eq('id', audit.id);
+    if (revokeError) return NextResponse.json({ error: 'Impossible de révoquer la conformité.' }, { status: 503 });
+    return NextResponse.json({ ok: true, reviewStatus: 'pending' });
+  }
   if (audit.review_status !== 'pending') return NextResponse.json({ error: 'Ce cas a déjà été traité.' }, { status: 409 });
+  let warningNotificationId: string | null = null;
   if (payload.action === 'warn') {
     const title = typeof payload.title === 'string' ? payload.title.trim() : '';
     const body = typeof payload.body === 'string' ? payload.body.trim() : '';
@@ -317,8 +332,9 @@ export async function POST(request: Request) {
       await admin.from('moderator_announcements').delete().eq('id', announcement.id);
       return NextResponse.json({ error: 'Impossible de remettre la notification dans l’espace du membre.' }, { status: 503 });
     }
+    warningNotificationId = notification.id;
     const warnedAt = new Date();
-    const { error: caseInsertError } = await admin.from('profile_photo_enforcement_cases').insert({ audit_id: audit.id, profile_id: audit.profile_id, photo_url: audit.photo_url, warning_count: 1, warning_hours: warningHours, warned_at: warnedAt.toISOString(), deadline_at: new Date(warnedAt.getTime() + warningHours * 60 * 60 * 1000).toISOString(), status: 'active', created_by: auth?.ok ? auth.userId : null });
+    const { error: caseInsertError } = await admin.from('profile_photo_enforcement_cases').upsert({ audit_id: audit.id, profile_id: audit.profile_id, photo_url: audit.photo_url, warning_count: 1, warning_hours: warningHours, warned_at: warnedAt.toISOString(), deadline_at: new Date(warnedAt.getTime() + warningHours * 60 * 60 * 1000).toISOString(), status: 'active', resolved_at: null, updated_at: warnedAt.toISOString(), created_by: auth?.ok ? auth.userId : null }, { onConflict: 'audit_id' });
     if (caseInsertError) {
       await Promise.all([admin.from('user_notifications').delete().eq('id', notification.id), admin.from('moderator_announcements').delete().eq('id', announcement.id)]);
       return NextResponse.json({ error: 'Impossible de créer le suivi du délai. Applique la migration des dossiers de suivi.' }, { status: 503 });
@@ -332,7 +348,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Action inconnue.' }, { status: 400 });
   }
   const reviewStatus = payload.action === 'block' ? 'blocked' : payload.action === 'warn' ? 'warned' : 'cleared';
-  const { error: updateError } = await admin.from('profile_photo_audits').update({ review_status: reviewStatus, reviewed_at: new Date().toISOString(), reviewed_by: auth?.ok ? auth.userId : null }).eq('id', audit.id);
+  const { error: updateError } = await admin.from('profile_photo_audits').update({ review_status: reviewStatus, reviewed_at: new Date().toISOString(), reviewed_by: auth?.ok ? auth.userId : null, ...(payload.action === 'warn' && warningNotificationId ? { warning_notification_id: warningNotificationId, second_warning_notification_id: null } : {}) }).eq('id', audit.id);
   if (updateError) return NextResponse.json({ error: 'La décision n’a pas pu être enregistrée.' }, { status: 503 });
   if (payload.action === 'block') {
     const { error: banError } = await admin.auth.admin.updateUserById(audit.profile_id, { ban_duration: '876000h' });

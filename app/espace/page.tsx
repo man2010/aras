@@ -905,7 +905,7 @@ export default function EspacePage() {
   useEffect(() => {
     if (!user || !activeModeratorAnnouncement) return;
     void supabase.from('user_notifications').update({ read_at: new Date().toISOString() })
-      .eq('user_id', user.id).eq('kind', 'moderator_announcement').is('read_at', null);
+      .eq('id', activeModeratorAnnouncement.id).eq('user_id', user.id).eq('kind', 'moderator_announcement').is('read_at', null);
   }, [user, activeModeratorAnnouncement?.id]);
 
   useEffect(() => {
