@@ -624,7 +624,6 @@ export default function OnboardingPage() {
                     className="mt-2 w-full min-w-0 rounded-2xl border border-[#dfd2c6] bg-[#f8f9fd] px-4 py-3.5 text-base text-[#241c18] outline-none transition placeholder:text-[#9a8b82] focus:border-[#ec3b78] dark:border-white/10 dark:bg-[#1d1f24] dark:text-white dark:placeholder:text-white/35 dark:focus:border-[#ff7ab3]"
                     placeholder="Ton prénom et ton nom"
                   />
-                  <span className="mt-1.5 block text-xs font-normal text-[#8a7d75] dark:text-white/55">Les chiffres intégrés au nom sont acceptés, mais pas un champ composé uniquement de chiffres.</span>
                   {Boolean(name.trim()) && !isValidFullName(name) && <span className="mt-1 block text-xs font-semibold text-rose-600" role="alert">Saisis au moins une lettre et n’utilise que des caractères valides pour un nom.</span>}
                 </label>
 
