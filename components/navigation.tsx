@@ -402,7 +402,8 @@ export function Navbar({ isAdminMode = false, isModeratorMode = false }: { isAdm
     { type: 'message' as const, label: 'Messages', Icon: MessageCircle },
     { type: 'announcement' as const, label: 'Informations ARAS', Icon: Megaphone },
     { type: 'event' as const, label: 'Événements à venir', Icon: CalendarDays },
-  ].map((group) => ({ ...group, items: notifications.filter((notification) => notification.type === group.type) }));
+  ].map((group) => ({ ...group, items: notifications.filter((notification) => notification.type === group.type) }))
+    .filter((group) => (group.type !== 'announcement' && group.type !== 'event') || group.items.some((item) => item.unread));
 
   const notificationGroupSummary = (type: NotificationPreview['type'], items: NotificationPreview[]) => {
     const unread = items.filter((item) => item.unread).length;

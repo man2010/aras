@@ -1965,6 +1965,7 @@ export default function EspacePage() {
       <div className="flex min-h-[calc(100vh-60px)] w-full items-stretch">
         <AppSidebar
           active={tab}
+          unreadMessages={totalUnread}
           onChange={(nextTab) => {
             if (nextTab === 'profile') {
               setProfileSection('profile');

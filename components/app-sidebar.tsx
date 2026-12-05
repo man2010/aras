@@ -38,9 +38,10 @@ const mobileItems = mainItems;
 interface AppSidebarProps {
   active: EspaceTab;
   onChange: (tab: EspaceTab) => void;
+  unreadMessages?: number;
 }
 
-export function AppSidebar({ active, onChange }: AppSidebarProps) {
+export function AppSidebar({ active, onChange, unreadMessages = 0 }: AppSidebarProps) {
   const [collapsed, setCollapsed] = useState(false);
 
   return (
@@ -76,7 +77,7 @@ export function AppSidebar({ active, onChange }: AppSidebarProps) {
                     : 'text-[#625852] hover:bg-[#f8f9fd] hover:translate-x-0.5 dark:text-white/65 dark:hover:bg-white/5'
                 } ${collapsed ? 'justify-center' : ''}`}
               >
-                <item.icon size={19} className="shrink-0" fill={isActive && item.id === 'likes' ? 'currentColor' : 'none'} />
+                <span className="relative shrink-0"><item.icon size={19} fill={isActive && item.id === 'likes' ? 'currentColor' : 'none'} />{item.id === 'messages' && unreadMessages > 0 && <span className="absolute -right-2 -top-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#ec3b78] px-1 text-[9px] font-extrabold leading-none text-white">{unreadMessages > 99 ? '99+' : unreadMessages}</span>}</span>
                 {!collapsed && <span className="truncate">{item.label}</span>}
               </button>
             );
@@ -105,11 +106,11 @@ export function AppSidebar({ active, onChange }: AppSidebarProps) {
                     : `h-12 min-w-[58px] rounded-xl px-2 ${isActive ? 'text-[#ec3b78]' : 'text-[#9a8b82] dark:text-white/45'}`
                 }`}
               >
-                <item.icon
+                <span className="relative"><item.icon
                   size={isLikes ? 24 : 23}
                   strokeWidth={isLikes ? 2.5 : 2.2}
                   fill={isLikes ? 'currentColor' : 'none'}
-                />
+                />{item.id === 'messages' && unreadMessages > 0 && <span className="absolute -right-2 -top-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#ec3b78] px-1 text-[9px] font-extrabold leading-none text-white">{unreadMessages > 99 ? '99+' : unreadMessages}</span>}</span>
                 {!isLikes && <span className="sr-only">{item.label}</span>}
               </button>
             );

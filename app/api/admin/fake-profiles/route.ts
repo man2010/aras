@@ -68,10 +68,10 @@ export async function GET(request: Request) {
   const page = Math.max(1, Number(new URL(request.url).searchParams.get('page')) || 1);
   const pageSize = 12;
   const searchParams = new URL(request.url).searchParams;
-  const status = ['treated', 'overdue', 'waiting'].includes(searchParams.get('status') ?? '') ? searchParams.get('status')! : 'pending';
+  const status = ['treated', 'overdue', 'waiting', 'corrected'].includes(searchParams.get('status') ?? '') ? searchParams.get('status')! : 'pending';
   const search = (searchParams.get('q') ?? '').trim().slice(0, 100).toLocaleLowerCase('fr');
-  if (search.length >= 2) {
-    const queueRpc = status === 'overdue' ? 'admin_fake_profile_overdue_queue' : status === 'waiting' ? 'admin_fake_profile_waiting_queue' : 'admin_fake_profile_queue';
+  if (search.length > 0) {
+    const queueRpc = status === 'overdue' ? 'admin_fake_profile_overdue_queue' : status === 'waiting' ? 'admin_fake_profile_waiting_queue' : status === 'corrected' ? 'admin_fake_profile_corrected_queue' : 'admin_fake_profile_queue';
     const queueRows: Array<Record<string, unknown>> = [];
     for (let offsetPage = 1; offsetPage <= 200; offsetPage += 1) {
       const { data, error } = status === 'pending' || status === 'treated'
@@ -82,7 +82,7 @@ export async function GET(request: Request) {
       queueRows.push(...batch);
       if (batch.length < 50) break;
     }
-    const isEnforcement = status === 'overdue' || status === 'waiting';
+    const isEnforcement = status === 'overdue' || status === 'waiting' || status === 'corrected';
     const profileIdOf = (row: Record<string, unknown>) => String(row.profile_id ?? '');
     const profileIds = new Set(queueRows.map(profileIdOf).filter(Boolean));
     const matchedContacts = new Map<string, { email: string | null; phone: string | null }>();
@@ -121,14 +121,14 @@ export async function GET(request: Request) {
     const { data: latestRun } = await admin.from('profile_photo_audit_runs').select('id,status,profiles_scanned,photos_scanned,flagged_count,error_count,started_at,finished_at').order('started_at', { ascending: false }).limit(1).maybeSingle();
     return NextResponse.json({ items, page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)), latestRun: latestRun ?? null }, { headers: { 'Cache-Control': 'private, no-store' } });
   }
-  if (status === 'overdue' || status === 'waiting') {
+  if (status === 'overdue' || status === 'waiting' || status === 'corrected') {
     const warningHoursValue = Number(searchParams.get('warningHours'));
     const warningHours = allowedWarningHours.has(warningHoursValue) ? warningHoursValue : null;
     const [{ data: overdue, error }, { data: latestRun }] = await Promise.all([
-      admin.rpc(status === 'overdue' ? 'admin_fake_profile_overdue_queue' : 'admin_fake_profile_waiting_queue', { p_warning_hours: warningHours, p_page: page, p_page_size: pageSize }),
+      admin.rpc(status === 'overdue' ? 'admin_fake_profile_overdue_queue' : status === 'waiting' ? 'admin_fake_profile_waiting_queue' : 'admin_fake_profile_corrected_queue', { p_warning_hours: warningHours, p_page: page, p_page_size: pageSize }),
       admin.from('profile_photo_audit_runs').select('id,status,profiles_scanned,photos_scanned,flagged_count,error_count,started_at,finished_at').order('started_at', { ascending: false }).limit(1).maybeSingle(),
     ]);
-    if (error) return NextResponse.json({ error: status === 'overdue' ? 'File des avertissements échus indisponible. Applique la migration de suivi des photos.' : 'File des membres en attente indisponible. Applique la migration de suivi des photos.' }, { status: 503 });
+    if (error) return NextResponse.json({ error: status === 'overdue' ? 'File des avertissements échus indisponible. Applique la migration de suivi des photos.' : status === 'waiting' ? 'File des membres en attente indisponible. Applique la migration de suivi des photos.' : 'File des profils corrigés indisponible. Applique la migration de suivi des photos.' }, { status: 503 });
     const rows = (overdue ?? []) as (OverdueProfileQueueRow | WaitingProfileQueueRow)[];
     const total = Number(rows[0]?.total_count ?? 0);
     const items = await attachAuthContacts(admin, rows.map((row) => ({ id: row.audit_id, profile_id: row.profile_id, photo_url: row.photo_url, scan_status: 'flagged', review_status: 'warned', reason: row.reason, celebrity_names: row.celebrity_names, findings: row.findings, scanned_at: row.warned_at, reviewed_at: row.warned_at, profile: row.profile, case_id: row.case_id, warning_count: row.warning_count, warning_hours: row.warning_hours, warned_at: row.warned_at, deadline_at: row.deadline_at, warning_notification_sent_at: row.warning_notification_sent_at, warning_notification_read_at: row.warning_notification_read_at, second_warning_notification_sent_at: row.second_warning_notification_sent_at, second_warning_notification_read_at: row.second_warning_notification_read_at })));
@@ -254,11 +254,14 @@ export async function POST(request: Request) {
     if (typeof payload.caseId !== 'string' || !/^[0-9a-f-]{36}$/i.test(payload.caseId)) return NextResponse.json({ error: 'Dossier de suivi invalide.' }, { status: 400 });
     const { data: enforcementCase, error: caseError } = await admin.from('profile_photo_enforcement_cases').select('id,audit_id,profile_id,photo_url,warning_count,warning_hours,deadline_at,status').eq('id', payload.caseId).maybeSingle();
     if (caseError || !enforcementCase || enforcementCase.status !== 'active') return NextResponse.json({ error: 'Ce dossier de suivi est introuvable ou déjà clôturé.' }, { status: 404 });
-    if (payload.action === 'warn_again' && new Date(enforcementCase.deadline_at).getTime() > Date.now()) return NextResponse.json({ error: 'Le délai accordé n’est pas encore écoulé.' }, { status: 409 });
     const { data: profile, error: profileError } = await admin.from('profiles').select('id,full_name,onboarding_completed,profile_status,is_active,photo_url,avatar_urls').eq('id', enforcementCase.profile_id).maybeSingle();
     if (profileError || !profile) return NextResponse.json({ error: 'Profil destinataire introuvable.' }, { status: 404 });
     const photoStillPresent = profile.photo_url === enforcementCase.photo_url || (Array.isArray(profile.avatar_urls) && profile.avatar_urls.includes(enforcementCase.photo_url));
-    if (payload.action === 'warn_again' && !photoStillPresent) return NextResponse.json({ error: 'La photo signalée a été retirée. Vérifie le profil puis classe le dossier manuellement.' }, { status: 409 });
+    if (payload.action === 'warn_again' && photoStillPresent && new Date(enforcementCase.deadline_at).getTime() > Date.now()) return NextResponse.json({ error: 'Le délai accordé n’est pas encore écoulé.' }, { status: 409 });
+    const replacementPhoto = profile.photo_url && profile.photo_url !== enforcementCase.photo_url
+      ? profile.photo_url
+      : (Array.isArray(profile.avatar_urls) ? profile.avatar_urls.find((url: string) => url !== enforcementCase.photo_url) : null);
+    if (payload.action === 'warn_again' && !photoStillPresent && !replacementPhoto) return NextResponse.json({ error: 'Aucune nouvelle photo n’est disponible pour ouvrir un nouveau délai. Classe le dossier ou bloque le compte.' }, { status: 409 });
     if (payload.action === 'clear_case') {
       const reviewedAt = new Date().toISOString();
       const { error: auditUpdateError } = await admin.from('profile_photo_audits').update({ review_status: 'cleared', reviewed_at: reviewedAt, reviewed_by: auth?.ok ? auth.userId : null }).eq('id', enforcementCase.audit_id);
@@ -285,7 +288,7 @@ export async function POST(request: Request) {
       const warnedAt = new Date();
       const { error: updateAuditError } = await admin.from('profile_photo_audits').update({ second_warning_notification_id: notification.id }).eq('id', enforcementCase.audit_id);
       if (updateAuditError) return NextResponse.json({ error: 'Le second avertissement est envoyé, mais son suivi de lecture n’a pas pu être enregistré.' }, { status: 503 });
-      const { error: updateCaseError } = await admin.from('profile_photo_enforcement_cases').update({ warning_count: 2, warning_hours: warningHours, warned_at: warnedAt.toISOString(), deadline_at: new Date(warnedAt.getTime() + warningHours * 60 * 60 * 1000).toISOString(), updated_at: warnedAt.toISOString() }).eq('id', enforcementCase.id);
+      const { error: updateCaseError } = await admin.from('profile_photo_enforcement_cases').update({ photo_url: replacementPhoto ?? enforcementCase.photo_url, warning_count: 2, warning_hours: warningHours, warned_at: warnedAt.toISOString(), deadline_at: new Date(warnedAt.getTime() + warningHours * 60 * 60 * 1000).toISOString(), updated_at: warnedAt.toISOString() }).eq('id', enforcementCase.id);
       if (updateCaseError) return NextResponse.json({ error: 'Le second avertissement est envoyé, mais le délai n’a pas pu être enregistré. Contacte un administrateur.' }, { status: 503 });
       return NextResponse.json({ ok: true, reviewStatus: 'warned', warningCount: 2 });
     }
