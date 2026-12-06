@@ -444,7 +444,7 @@ export function Navbar({ isAdminMode = false, isModeratorMode = false }: { isAdm
   );
 
   const renderNotificationPanel = (placement: 'desktop' | 'mobile') => (
-    <div ref={placement === 'mobile' ? mobileNotificationPanelRef : undefined} data-notification-panel className={`fixed z-50 flex flex-col overflow-hidden rounded-2xl border border-[#e1e3eb] bg-[#fbfbfd] text-[#252532] shadow-[0_18px_50px_rgba(35,38,55,.16)] dark:border-white/10 dark:bg-[#1c1b21] dark:text-white dark:shadow-[0_18px_50px_rgba(0,0,0,.45)] ${placement === 'mobile' ? 'left-2 right-2 top-[calc(68px+env(safe-area-inset-top))] max-h-[min(62dvh,440px)] md:hidden' : 'md:absolute md:left-auto md:right-0 md:top-full md:mt-2 md:max-h-[min(78dvh,720px)] md:w-[min(420px,calc(100vw-2rem))] md:rounded-2xl'}`}>
+    <div ref={placement === 'mobile' ? mobileNotificationPanelRef : undefined} data-notification-panel className={`fixed z-50 flex flex-col overflow-hidden rounded-2xl border border-[#e1e3eb] bg-[#fbfbfd] text-[#252532] shadow-[0_18px_50px_rgba(35,38,55,.16)] dark:border-white/10 dark:bg-[#1c1b21] dark:text-white dark:shadow-[0_18px_50px_rgba(0,0,0,.45)] ${placement === 'mobile' ? 'left-2 right-2 top-[calc(68px+env(safe-area-inset-top))] max-h-[min(62dvh,440px)] 2xl:hidden' : '2xl:absolute 2xl:left-auto 2xl:right-0 2xl:top-full 2xl:mt-2 2xl:max-h-[min(78dvh,720px)] 2xl:w-[min(420px,calc(100vw-2rem))] 2xl:rounded-2xl'}`}>
       <div className="flex shrink-0 items-center justify-between border-b border-[#e8eaf0] bg-white px-4 py-2.5 dark:border-white/10 dark:bg-[#202027] sm:px-5 sm:py-3"><div><p className="text-sm font-extrabold text-[#252532] dark:text-white">Notifications</p><p className="mt-0.5 text-[11px] text-[#777985] dark:text-white/50">{notifications.length ? `${notifications.length} au total · ${visibleUnreadCount} non lue${visibleUnreadCount === 1 ? '' : 's'}` : 'Tout est à jour.'}</p></div>{placement === 'desktop' && <button type="button" onClick={() => setNotificationOpen(false)} aria-label="Fermer les notifications" className="flex h-9 w-9 items-center justify-center rounded-full text-[#777985] transition hover:bg-[#f1f2f7] hover:text-[#ec3b78] dark:hover:bg-white/10"><X size={18}/></button>}</div>
       {renderNotificationGroups()}
     </div>
@@ -454,7 +454,7 @@ export function Navbar({ isAdminMode = false, isModeratorMode = false }: { isAdm
     <>
     <PwaInstallButton />
     <nav className="fixed left-0 right-0 top-0 z-40 border-b border-black/5 bg-[#f8f9fd]/90 backdrop-blur-xl">
-      <div className="mx-auto flex h-[60px] max-w-[1240px] items-center justify-between px-5 lg:px-8">
+      <div className="mx-auto flex h-[60px] max-w-[1480px] items-center justify-between gap-3 px-4 sm:px-5 lg:px-8">
         {isConnected ? isAdmin ? (
           <Link href={isModerator ? '/moderation' : '/admin'} className="flex items-center gap-2 text-sm font-extrabold text-[#241c18]" aria-label={isModerator ? 'Modération ARAS' : 'Administration ARAS'}>
             <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#ec3b78]/10 text-[#ec3b78]"><LayoutDashboard size={18} /></span>
@@ -490,7 +490,7 @@ export function Navbar({ isAdminMode = false, isModeratorMode = false }: { isAdm
           </div>
         )}
 
-        <div className="hidden items-center gap-7 text-[13px] font-bold text-[#625852] md:flex">
+        <div className="hidden shrink-0 items-center gap-5 whitespace-nowrap text-[13px] font-bold text-[#625852] 2xl:flex">
           {!user && (
             <>
               <Link href="/decouverte" className="transition hover:text-[#ec3b78]">Découverte</Link>
@@ -504,7 +504,7 @@ export function Navbar({ isAdminMode = false, isModeratorMode = false }: { isAdm
           )}
         </div>
 
-        <div className="hidden items-center gap-3 md:flex">
+        <div className="hidden shrink-0 items-center gap-3 2xl:flex">
           {isConnected && appTab === 'decouverte' && <button type="button" aria-label="Filtres de recherche" onClick={() => window.dispatchEvent(new Event('aras:open-discovery-filters'))} className="rounded-full border border-[#dfd2c6] p-2.5 text-[#625852] transition hover:border-[#ec3b78] hover:text-[#ec3b78]"><SlidersHorizontal size={16} /></button>}
           <button onClick={() => setTheme(isDark ? 'light' : 'dark')} aria-label={isDark ? 'Activer le mode clair' : 'Activer le mode sombre'} className="rounded-full border border-[#dfd2c6] p-2.5 text-[#625852] transition hover:border-[#ec3b78] hover:text-[#ec3b78]">
             {isDark ? <Sun size={16} /> : <Moon size={16} />}
@@ -543,7 +543,7 @@ export function Navbar({ isAdminMode = false, isModeratorMode = false }: { isAdm
           ) : null}
         </div>
 
-        <div className="flex items-center gap-1 md:hidden">
+        <div className="flex shrink-0 items-center gap-1 2xl:hidden">
           {isConnected && appTab === 'decouverte' && <button type="button" aria-label="Filtres de recherche" onClick={() => window.dispatchEvent(new Event('aras:open-discovery-filters'))} className="rounded-full border border-[#dfd2c6] p-2.5 text-[#625852] transition hover:border-[#ec3b78] hover:text-[#ec3b78]"><SlidersHorizontal size={18} /></button>}
           {isConnected && !isAdmin && (
             <div ref={mobileNotificationRef} className="relative">
@@ -565,12 +565,12 @@ export function Navbar({ isAdminMode = false, isModeratorMode = false }: { isAdm
             <button onClick={handleSignOut} aria-label="Déconnexion" className="rounded-full border border-[#dfd2c6] px-3 py-2 text-xs font-bold text-[#625852]">Sortir</button>
           </> : isConnected ? <>
             <button type="button" onClick={() => setTheme(isDark ? 'light' : 'dark')} aria-label={isDark ? 'Activer le mode clair' : 'Activer le mode sombre'} className="rounded-full border border-[#dfd2c6] p-2.5 text-[#625852]"><Sun size={18} className={isDark ? '' : 'hidden'} /><Moon size={18} className={isDark ? 'hidden' : ''} /></button>
-          </> : !user ? <button aria-label="Menu" aria-expanded={open} onClick={() => setOpen(!open)} className="rounded-full p-2 text-[#1e1916] md:hidden">{open ? <X size={22} /> : <Menu size={22} />}</button> : null}
+          </> : !user ? <button aria-label="Menu" aria-expanded={open} onClick={() => setOpen(!open)} className="rounded-full p-2 text-[#1e1916] 2xl:hidden">{open ? <X size={22} /> : <Menu size={22} />}</button> : null}
         </div>
       </div>
 
       {open && !user && (
-        <div className="border-t border-black/5 bg-[#f8f9fd] px-5 pb-5 pt-3 md:hidden animate-in slide-in-from-top-2 duration-300">
+        <div className="max-h-[calc(100dvh-60px-env(safe-area-inset-top))] overflow-y-auto border-t border-black/5 bg-[#f8f9fd] px-5 pb-5 pt-3 2xl:hidden animate-in slide-in-from-top-2 duration-300">
           <div className="flex flex-col gap-4 text-sm font-bold">
             {!user && (
               <>

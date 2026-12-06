@@ -48,6 +48,6 @@ export async function uploadProfilePhoto(file: File): Promise<string> {
     body,
   });
   const result = await response.json().catch(() => ({})) as { url?: string; error?: string };
-  if (!response.ok || !result.url) throw new Error(result.error || 'La vérification de la photo a échoué. Réessaie.');
+  if (!response.ok || !result.url) throw new Error(result.error || 'L’envoi de la photo a échoué. Réessaie.');
   return result.url;
 }
