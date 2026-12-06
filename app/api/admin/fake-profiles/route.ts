@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
 import { analyzeProfilePhoto } from '@/lib/google-vision-moderation';
+import { getPrivatePhotoBase64 } from '@/lib/private-profile-photos';
 import { timingSafeEqual } from 'node:crypto';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? process.env.SUPABASE_URL ?? '';
@@ -33,6 +34,22 @@ async function attachAuthContacts(admin: NonNullable<ReturnType<typeof getSupaba
     const contact = contacts.get(String(item.profile_id ?? ''));
     return { ...item, profile: { ...profile, authEmail: contact?.email ?? null, authPhone: contact?.phone ?? null } };
   });
+}
+
+async function attachPrivateReviewPhotos(admin: NonNullable<ReturnType<typeof getSupabaseAdmin>>, items: Array<Record<string, unknown>>) {
+  const photoUrls = Array.from(new Set(items.map((item) => String(item.photo_url ?? '')).filter(Boolean)));
+  const profileIds = Array.from(new Set(items.map((item) => String(item.profile_id ?? '')).filter(Boolean)));
+  if (!photoUrls.length || !profileIds.length) return items;
+  const { data: privatePhotos, error } = await admin.from('profile_private_photos')
+    .select('user_id,blurred_url,original_path').in('user_id', profileIds).in('blurred_url', photoUrls);
+  if (error) return items;
+  const paths = new Map((privatePhotos ?? []).map((photo) => [`${photo.user_id}:${photo.blurred_url}`, photo.original_path]));
+  return Promise.all(items.map(async (item) => {
+    const path = paths.get(`${String(item.profile_id ?? '')}:${String(item.photo_url ?? '')}`);
+    if (!path) return item;
+    const { data } = await admin.storage.from('profile-photos-private').createSignedUrl(path, 300);
+    return data?.signedUrl ? { ...item, admin_private_original_url: data.signedUrl } : item;
+  }));
 }
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -109,7 +126,7 @@ export async function GET(request: Request) {
     const total = matches.length;
     const start = (page - 1) * pageSize;
     const pageRows = matches.slice(start, start + pageSize);
-    const items = pageRows.map((row) => {
+    const items = await attachPrivateReviewPhotos(admin, pageRows.map((row) => {
       const id = String(isEnforcement ? row.audit_id : row.id);
       const profileId = profileIdOf(row);
       const contact = matchedContacts.get(profileId);
@@ -117,7 +134,7 @@ export async function GET(request: Request) {
       return isEnforcement
         ? { id, profile_id: profileId, photo_url: row.photo_url, scan_status: 'flagged', review_status: 'warned', reason: row.reason, celebrity_names: row.celebrity_names, findings: row.findings, scanned_at: row.warned_at, reviewed_at: row.warned_at, profile, case_id: row.case_id, warning_count: row.warning_count, warning_hours: row.warning_hours, warned_at: row.warned_at, deadline_at: row.deadline_at, warning_notification_sent_at: row.warning_notification_sent_at, warning_notification_read_at: row.warning_notification_read_at, second_warning_notification_sent_at: row.second_warning_notification_sent_at, second_warning_notification_read_at: row.second_warning_notification_read_at }
         : { ...row, profile };
-    });
+    }));
     const { data: latestRun } = await admin.from('profile_photo_audit_runs').select('id,status,profiles_scanned,photos_scanned,flagged_count,error_count,started_at,finished_at').order('started_at', { ascending: false }).limit(1).maybeSingle();
     return NextResponse.json({ items, page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)), latestRun: latestRun ?? null }, { headers: { 'Cache-Control': 'private, no-store' } });
   }
@@ -131,7 +148,7 @@ export async function GET(request: Request) {
     if (error) return NextResponse.json({ error: status === 'overdue' ? 'File des avertissements échus indisponible. Applique la migration de suivi des photos.' : status === 'waiting' ? 'File des membres en attente indisponible. Applique la migration de suivi des photos.' : 'File des profils corrigés indisponible. Applique la migration de suivi des photos.' }, { status: 503 });
     const rows = (overdue ?? []) as (OverdueProfileQueueRow | WaitingProfileQueueRow)[];
     const total = Number(rows[0]?.total_count ?? 0);
-    const items = await attachAuthContacts(admin, rows.map((row) => ({ id: row.audit_id, profile_id: row.profile_id, photo_url: row.photo_url, scan_status: 'flagged', review_status: 'warned', reason: row.reason, celebrity_names: row.celebrity_names, findings: row.findings, scanned_at: row.warned_at, reviewed_at: row.warned_at, profile: row.profile, case_id: row.case_id, warning_count: row.warning_count, warning_hours: row.warning_hours, warned_at: row.warned_at, deadline_at: row.deadline_at, warning_notification_sent_at: row.warning_notification_sent_at, warning_notification_read_at: row.warning_notification_read_at, second_warning_notification_sent_at: row.second_warning_notification_sent_at, second_warning_notification_read_at: row.second_warning_notification_read_at })));
+    const items = await attachPrivateReviewPhotos(admin, await attachAuthContacts(admin, rows.map((row) => ({ id: row.audit_id, profile_id: row.profile_id, photo_url: row.photo_url, scan_status: 'flagged', review_status: 'warned', reason: row.reason, celebrity_names: row.celebrity_names, findings: row.findings, scanned_at: row.warned_at, reviewed_at: row.warned_at, profile: row.profile, case_id: row.case_id, warning_count: row.warning_count, warning_hours: row.warning_hours, warned_at: row.warned_at, deadline_at: row.deadline_at, warning_notification_sent_at: row.warning_notification_sent_at, warning_notification_read_at: row.warning_notification_read_at, second_warning_notification_sent_at: row.second_warning_notification_sent_at, second_warning_notification_read_at: row.second_warning_notification_read_at }))));
     return NextResponse.json({ items, page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)), latestRun: latestRun ?? null }, { headers: { 'Cache-Control': 'private, no-store' } });
   }
   const statusKey = status;
@@ -142,7 +159,7 @@ export async function GET(request: Request) {
   if (error) return NextResponse.json({ error: 'File des profils suspects indisponible. Applique la migration SQL dédiée.' }, { status: 503 });
   const rows = (audits ?? []) as FakeProfileQueueRow[];
   const total = Number(rows[0]?.total_count ?? 0);
-  const items = await attachAuthContacts(admin, rows.map(({ total_count: _totalCount, ...audit }) => audit));
+  const items = await attachPrivateReviewPhotos(admin, await attachAuthContacts(admin, rows.map(({ total_count: _totalCount, ...audit }) => audit)));
   return NextResponse.json({ items, page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)), latestRun: latestRun ?? null }, { headers: { 'Cache-Control': 'private, no-store' } });
 }
 
@@ -163,7 +180,7 @@ export async function POST(request: Request) {
 
     const profileBatchSize = 100;
     const maxPhotos = 30;
-    const { data: profiles, error: profileError } = await admin.from('profiles').select('id,photo_url,avatar_urls,created_at').eq('is_active', true).order('created_at', { ascending: true }).range(profileOffset, profileOffset + profileBatchSize - 1);
+    const { data: profiles, error: profileError } = await admin.from('profiles').select('id,photo_url,avatar_urls,blur_profile_photo,created_at').eq('is_active', true).order('created_at', { ascending: true }).range(profileOffset, profileOffset + profileBatchSize - 1);
     if (profileError) {
       await admin.from('profile_photo_audit_runs').update({ status: 'failed', finished_at: new Date().toISOString(), error_count: 1 }).eq('id', run.id);
       return NextResponse.json({ error: 'Impossible de charger les profils à vérifier.' }, { status: 503 });
@@ -171,7 +188,7 @@ export async function POST(request: Request) {
     const profileIds = (profiles ?? []).map((profile) => profile.id);
     const photos = (profiles ?? []).flatMap((profile) => [profile.photo_url, ...(Array.isArray(profile.avatar_urls) ? profile.avatar_urls : [])]
       .filter((url): url is string => typeof url === 'string' && url.startsWith('http'))
-      .map((url) => ({ profileId: profile.id, url })));
+      .map((url) => ({ profileId: profile.id, url, blurProtected: Boolean(profile.blur_profile_photo) })));
     const uniquePhotos = Array.from(new Map(photos.map((photo) => [`${photo.profileId}:${photo.url}`, photo])).values());
     const dueUrlSet = Array.from(new Set(uniquePhotos.map((photo) => photo.url)));
     const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
@@ -198,7 +215,7 @@ export async function POST(request: Request) {
 
     for (let index = 0; index < selectedPhotos.length; index += 5) {
       const batch = selectedPhotos.slice(index, index + 5);
-      const batchResults = await Promise.all(batch.map(async ({ profileId, url }) => {
+      const batchResults = await Promise.all(batch.map(async ({ profileId, url, blurProtected }) => {
         let hostname = '';
         let pathname = '';
         try { const parsed = new URL(url); hostname = parsed.origin; pathname = parsed.pathname; } catch { /* converted to unsupported source */ }
@@ -206,7 +223,8 @@ export async function POST(request: Request) {
           return { profileId, url, audit: { scan_status: 'flagged', reason: 'source_non_prise_en_charge', celebrity_names: [], findings: [{ name: 'La photo ne provient pas du stockage public ARAS.' }] } };
         }
         try {
-          const analysis = await analyzeProfilePhoto({ imageUri: url, includeWebDetection: true });
+          const protectedBase64 = blurProtected ? await getPrivatePhotoBase64(admin, profileId, url) : null;
+          const analysis = await analyzeProfilePhoto({ ...(protectedBase64 ? { base64: protectedBase64 } : { imageUri: url }), includeWebDetection: true });
           return { profileId, url, audit: {
             scan_status: analysis.flagged ? 'flagged' : 'compliant',
             reason: analysis.reason,

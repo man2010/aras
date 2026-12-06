@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
+import { storeNewPrivateProfilePhoto } from '@/lib/private-profile-photos';
 
 export const runtime = 'nodejs';
 export const maxDuration = 45;
@@ -41,6 +42,19 @@ export async function POST(request: Request) {
 
   const bytes = new Uint8Array(await photo.arrayBuffer());
   if (!hasValidImageSignature(bytes, photo.type)) return NextResponse.json({ error: 'Le fichier envoyé n’est pas une image JPG ou PNG valide.' }, { status: 415 });
+
+  const { data: profile, error: profileError } = await admin.from('profiles')
+    .select('blur_profile_photo').eq('id', authData.user.id).maybeSingle();
+  if (profileError) return NextResponse.json({ error: 'Le service photo est momentanément indisponible.' }, { status: 503 });
+  if (profile?.blur_profile_photo) {
+    try {
+      const protectedPhoto = await storeNewPrivateProfilePhoto(admin, authData.user.id, bytes);
+      return NextResponse.json({ url: protectedPhoto.blurred_url }, { status: 201 });
+    } catch (error) {
+      console.error('[profile-photos] Failed to store protected photo:', error instanceof Error ? error.message : 'unknown error');
+      return NextResponse.json({ error: 'La photo n’a pas pu être protégée et enregistrée. Réessaie.' }, { status: 503 });
+    }
+  }
 
   const fileExtension = photo.type === 'image/png' ? 'png' : 'jpg';
   const filePath = `${authData.user.id}/profile-${crypto.randomUUID()}.${fileExtension}`;

@@ -1196,12 +1196,38 @@ export default function EspacePage() {
     window.dispatchEvent(new CustomEvent('aras:privacy-preference-updated', { detail: { userId: user.id, key, value: nextValue } }));
     setPrivacySaved(false);
     setPrivacySaveError('');
-    const { error } = await supabase.from('profiles').update({ [key]: nextValue }).eq('id', user.id);
-    if (error) {
+    let saveError: unknown = null;
+    if (key === 'blur_profile_photo') {
+      try {
+        const { data: sessionData } = await supabase.auth.getSession();
+        const accessToken = sessionData.session?.access_token;
+        if (!accessToken) throw new Error('Session expirée. Reconnecte-toi puis réessaie.');
+        const response = await fetch('/api/profile-photo-privacy', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ blur: nextValue }),
+        });
+        const result = await response.json().catch(() => ({})) as { error?: string; photo_url?: string | null; avatar_urls?: string[] };
+        if (!response.ok) throw new Error(result.error || 'Impossible de protéger les photos. Réessaie.');
+        if (result.avatar_urls) {
+          const nextPhoto = result.photo_url || '';
+          setProfile((current) => current ? { ...current, photo_url: nextPhoto, avatar_urls: result.avatar_urls!, blur_profile_photo: nextValue } : current);
+          setProfileForm((current) => ({ ...current, photo_url: nextPhoto }));
+          const optionalPhotos = result.avatar_urls.filter((url) => url && url !== nextPhoto);
+          setGalleryPhotos(Array.from({ length: 6 }, (_, index) => optionalPhotos[index] ?? null));
+        }
+      } catch (error) {
+        saveError = error;
+      }
+    } else {
+      const { error } = await supabase.from('profiles').update({ [key]: nextValue }).eq('id', user.id);
+      saveError = error;
+    }
+    if (saveError) {
       setPrivacySettings((current) => current[key] === nextValue ? { ...current, [key]: previousValue } : current);
       setProfile((current) => current ? { ...current, [key]: previousValue } : current);
       window.dispatchEvent(new CustomEvent('aras:privacy-preference-updated', { detail: { userId: user.id, key, value: previousValue } }));
-      setPrivacySaveError('Impossible d’enregistrer ce réglage. Réessayez.');
+      setPrivacySaveError(saveError instanceof Error ? saveError.message : 'Impossible d’enregistrer ce réglage. Réessayez.');
       return;
     }
     setPrivacySaved(true);
@@ -2098,7 +2124,7 @@ export default function EspacePage() {
                     >
                       <div className="relative isolate min-h-[280px] flex-1 overflow-hidden rounded-[30px] border border-white/15 bg-[#202027] shadow-[0_22px_60px_rgba(0,0,0,.22)] sm:rounded-[36px]">
                       {mobileDiscoveryPhotos[discoveryPhotoIndexes[mobileDiscoveryProfile.id] ?? 0] ? (
-                        <img src={mobileDiscoveryPhotos[discoveryPhotoIndexes[mobileDiscoveryProfile.id] ?? 0]} alt={mobileDiscoveryProfile.display_name} className={'absolute inset-0 h-full w-full object-cover ' + (mobileDiscoveryProfile.blur_profile_photo ? 'scale-110 blur-lg' : '')} />
+                        <img src={mobileDiscoveryPhotos[discoveryPhotoIndexes[mobileDiscoveryProfile.id] ?? 0]} alt={mobileDiscoveryProfile.display_name} className={'absolute inset-0 h-full w-full object-cover '} />
                       ) : (
                         <div className="absolute inset-0 flex items-center justify-center bg-[#292832] text-7xl font-black text-white/70">{mobileDiscoveryProfile.display_name.charAt(0).toUpperCase()}</div>
                       )}
@@ -2141,7 +2167,7 @@ export default function EspacePage() {
                           </header>
 
                           <div className="relative mx-4 h-[min(52dvh,540px)] min-h-[320px] overflow-hidden rounded-[28px] bg-[#e4e6ed] shadow-[0_24px_70px_rgba(35,38,55,.18)] dark:bg-[#24242c] dark:shadow-[0_24px_70px_rgba(0,0,0,.38)] sm:mx-8 sm:rounded-[34px]">
-                            {mobileDiscoveryPhotos.length > 0 ? <img key={mobileDiscoveryPhotos[discoveryPhotoIndexes[mobileDiscoveryProfile.id] ?? 0]} src={mobileDiscoveryPhotos[discoveryPhotoIndexes[mobileDiscoveryProfile.id] ?? 0]} alt={`${mobileDiscoveryProfile.display_name}, photo ${(discoveryPhotoIndexes[mobileDiscoveryProfile.id] ?? 0) + 1}`} className={'h-full w-full object-cover transition-opacity duration-700 ' + (mobileDiscoveryProfile.blur_profile_photo ? 'scale-110 blur-lg' : '')} /> : <div className="flex h-full items-center justify-center text-8xl font-black text-white/50">{mobileDiscoveryProfile.display_name.charAt(0).toUpperCase()}</div>}
+                            {mobileDiscoveryPhotos.length > 0 ? <img key={mobileDiscoveryPhotos[discoveryPhotoIndexes[mobileDiscoveryProfile.id] ?? 0]} src={mobileDiscoveryPhotos[discoveryPhotoIndexes[mobileDiscoveryProfile.id] ?? 0]} alt={`${mobileDiscoveryProfile.display_name}, photo ${(discoveryPhotoIndexes[mobileDiscoveryProfile.id] ?? 0) + 1}`} className={'h-full w-full object-cover transition-opacity duration-700 '} /> : <div className="flex h-full items-center justify-center text-8xl font-black text-white/50">{mobileDiscoveryProfile.display_name.charAt(0).toUpperCase()}</div>}
                             <div className="pointer-events-none absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-black/65 to-transparent" />
                             {mobileDiscoveryPhotos.length > 1 && <>
                               <div className="absolute inset-x-4 top-4 flex gap-1.5">{mobileDiscoveryPhotos.map((photo, index) => <button key={`${photo}-${index}`} type="button" aria-label={`Afficher la photo ${index + 1}`} aria-current={index === (discoveryPhotoIndexes[mobileDiscoveryProfile.id] ?? 0)} onClick={() => setDiscoveryPhotoIndexes((current) => ({ ...current, [mobileDiscoveryProfile.id]: index }))} className={`h-1 flex-1 rounded-full transition ${index === (discoveryPhotoIndexes[mobileDiscoveryProfile.id] ?? 0) ? 'bg-white' : 'bg-white/40'}`} />)}</div>
@@ -2198,7 +2224,7 @@ export default function EspacePage() {
                       <div><h2 className="font-display text-2xl font-bold text-[#241c18] dark:text-white">Découvrir</h2><p className="mt-0.5 flex items-center gap-1.5 text-sm text-[#756960] dark:text-white/60"><MapPin size={14} className="text-[#ec1689]" />{profile?.city || 'Sénégal'}</p></div>
                     </header>
                     <article data-tour="discovery-content" className="relative min-h-0 flex-1 overflow-hidden rounded-[30px] border border-white/15 bg-[#202027] shadow-[0_22px_60px_rgba(0,0,0,.18)]">
-                      {desktopDiscoveryPhotos.length ? <img src={desktopDiscoveryPhotos[discoveryPhotoIndexes[desktopDiscoveryProfile.id] ?? 0] ?? desktopDiscoveryPhotos[0]} alt={`Photo de ${desktopDiscoveryProfile.display_name}`} className={'absolute inset-0 h-full w-full object-cover ' + (desktopDiscoveryProfile.blur_profile_photo ? 'scale-110 blur-lg' : '')} /> : <div className="absolute inset-0 flex items-center justify-center bg-[#292832] text-7xl font-black text-white/70">{desktopDiscoveryProfile.display_name.charAt(0).toUpperCase()}</div>}
+                      {desktopDiscoveryPhotos.length ? <img src={desktopDiscoveryPhotos[discoveryPhotoIndexes[desktopDiscoveryProfile.id] ?? 0] ?? desktopDiscoveryPhotos[0]} alt={`Photo de ${desktopDiscoveryProfile.display_name}`} className={'absolute inset-0 h-full w-full object-cover '} /> : <div className="absolute inset-0 flex items-center justify-center bg-[#292832] text-7xl font-black text-white/70">{desktopDiscoveryProfile.display_name.charAt(0).toUpperCase()}</div>}
                       <div className="absolute inset-0 bg-gradient-to-b from-black/25 via-transparent to-black/85" />
                       <div className="absolute left-4 top-4 flex flex-wrap gap-2">
                         {desktopDiscoveryProfile.is_verified && <span className="inline-flex items-center gap-1 rounded-full bg-white/90 px-3 py-1.5 text-xs font-bold text-[#168079] backdrop-blur"><ShieldCheck size={14} /> Vérifié</span>}
@@ -2224,10 +2250,10 @@ export default function EspacePage() {
                     <section className="rounded-[24px] border border-[#eee7e7] bg-white p-5 shadow-[0_10px_30px_rgba(83,46,32,.06)] dark:border-white/10 dark:bg-[#19191f]">
                       <div className="flex items-center justify-between gap-3"><h2 className="font-display text-xl font-bold text-[#241c18] dark:text-white">Activité récente</h2><Heart size={18} className="text-[#ec1689]" /></div>
                       {receivedLikes.length === 0 && profileVisitors.length === 0 && profileVisitorCount === 0 && matches.length === 0 ? <p className="mt-4 rounded-2xl bg-[#f8f9fd] p-4 text-sm leading-5 text-[#756960] dark:bg-white/5 dark:text-white/60">Aucune activité récente pour le moment. Continuez à découvrir des profils.</p> : <div className="mt-4 space-y-2">
-                        {receivedLikes.slice(0, 2).map((person) => <button key={`like-${person.id}`} type="button" onClick={() => { setLikesView('received'); setTab('likes'); }} className="flex w-full items-center gap-3 rounded-2xl bg-[#fce6ef] p-2.5 text-left transition hover:bg-[#f8d8e6] dark:bg-[#ec1689]/15 dark:hover:bg-[#ec1689]/25"><span className="h-10 w-10 shrink-0 overflow-hidden rounded-full bg-white dark:bg-white/10">{person.photo_url ? <img src={person.photo_url} alt="" className={person.blur_profile_photo ? "h-full w-full object-cover scale-110 blur-md" : "h-full w-full object-cover"} /> : <span className="flex h-full w-full items-center justify-center text-sm font-extrabold text-[#a20d5d] dark:text-[#ff9fc2]">{person.display_name.charAt(0).toUpperCase()}</span>}</span><span className="min-w-0 flex-1"><span className="block truncate text-sm font-bold text-[#302831] dark:text-white">{person.display_name}</span><span className="block text-xs text-[#756960] dark:text-white/60">A aimé votre profil · Voir les likes</span></span><Heart size={15} className="shrink-0 text-[#ec1689]" fill="currentColor" /></button>)}
-                        {profileVisitors.slice(0, 2).map((person) => <button key={`visit-${person.id}`} type="button" onClick={() => { setLikesView('visitors'); setTab('likes'); }} className="flex w-full items-center gap-3 rounded-2xl bg-[#f8f9fd] p-2.5 text-left transition hover:bg-[#f0f1f5] dark:bg-white/5 dark:hover:bg-white/10"><span className="h-10 w-10 shrink-0 overflow-hidden rounded-full bg-white dark:bg-white/10">{person.photo_url ? <img src={person.photo_url} alt="" className={person.blur_profile_photo ? "h-full w-full object-cover scale-110 blur-md" : "h-full w-full object-cover"} /> : <span className="flex h-full w-full items-center justify-center text-sm font-extrabold text-[#625852] dark:text-white/70">{person.display_name.charAt(0).toUpperCase()}</span>}</span><span className="min-w-0 flex-1"><span className="block truncate text-sm font-bold text-[#302831] dark:text-white">{person.display_name}</span><span className="block text-xs text-[#756960] dark:text-white/60">A visité votre profil · Voir les visites</span></span><Eye size={15} className="shrink-0 text-[#8b7880] dark:text-white/60" /></button>)}
+                        {receivedLikes.slice(0, 2).map((person) => <button key={`like-${person.id}`} type="button" onClick={() => { setLikesView('received'); setTab('likes'); }} className="flex w-full items-center gap-3 rounded-2xl bg-[#fce6ef] p-2.5 text-left transition hover:bg-[#f8d8e6] dark:bg-[#ec1689]/15 dark:hover:bg-[#ec1689]/25"><span className="h-10 w-10 shrink-0 overflow-hidden rounded-full bg-white dark:bg-white/10">{person.photo_url ? <img src={person.photo_url} alt="" className={"h-full w-full object-cover"} /> : <span className="flex h-full w-full items-center justify-center text-sm font-extrabold text-[#a20d5d] dark:text-[#ff9fc2]">{person.display_name.charAt(0).toUpperCase()}</span>}</span><span className="min-w-0 flex-1"><span className="block truncate text-sm font-bold text-[#302831] dark:text-white">{person.display_name}</span><span className="block text-xs text-[#756960] dark:text-white/60">A aimé votre profil · Voir les likes</span></span><Heart size={15} className="shrink-0 text-[#ec1689]" fill="currentColor" /></button>)}
+                        {profileVisitors.slice(0, 2).map((person) => <button key={`visit-${person.id}`} type="button" onClick={() => { setLikesView('visitors'); setTab('likes'); }} className="flex w-full items-center gap-3 rounded-2xl bg-[#f8f9fd] p-2.5 text-left transition hover:bg-[#f0f1f5] dark:bg-white/5 dark:hover:bg-white/10"><span className="h-10 w-10 shrink-0 overflow-hidden rounded-full bg-white dark:bg-white/10">{person.photo_url ? <img src={person.photo_url} alt="" className={"h-full w-full object-cover"} /> : <span className="flex h-full w-full items-center justify-center text-sm font-extrabold text-[#625852] dark:text-white/70">{person.display_name.charAt(0).toUpperCase()}</span>}</span><span className="min-w-0 flex-1"><span className="block truncate text-sm font-bold text-[#302831] dark:text-white">{person.display_name}</span><span className="block text-xs text-[#756960] dark:text-white/60">A visité votre profil · Voir les visites</span></span><Eye size={15} className="shrink-0 text-[#8b7880] dark:text-white/60" /></button>)}
                         {profileVisitorCount > 0 && profileVisitors.length === 0 && <button type="button" onClick={() => { setLikesView('visitors'); setTab('likes'); }} className="flex w-full items-center gap-3 rounded-2xl bg-[#f8f9fd] p-3 text-left transition hover:bg-[#f0f1f5] dark:bg-white/5 dark:hover:bg-white/10"><Eye size={17} className="shrink-0 text-[#8b7880] dark:text-white/60" /><span className="text-sm font-bold text-[#302831] dark:text-white">{profileVisitorCount} visite{profileVisitorCount > 1 ? 's' : ''} de votre profil · Voir les visites</span></button>}
-                        {matches.slice(0, 1).map((person) => <button key={`match-${person.id}`} type="button" onClick={() => { setLikesView('matches'); setTab('likes'); }} className="flex w-full items-center gap-3 rounded-2xl bg-[#f8f9fd] p-2.5 text-left transition hover:bg-[#f0f1f5] dark:bg-white/5 dark:hover:bg-white/10"><span className="h-10 w-10 shrink-0 overflow-hidden rounded-full bg-white dark:bg-white/10">{person.photo_url ? <img src={person.photo_url} alt="" className={person.blur_profile_photo ? "h-full w-full object-cover scale-110 blur-md" : "h-full w-full object-cover"} /> : <span className="flex h-full w-full items-center justify-center text-sm font-extrabold text-[#625852] dark:text-white/70">{person.display_name.charAt(0).toUpperCase()}</span>}</span><span className="min-w-0 flex-1"><span className="block truncate text-sm font-bold text-[#302831] dark:text-white">{person.display_name}</span><span className="block text-xs text-[#756960] dark:text-white/60">Nouveau match · Voir les matches</span></span><ArrowLeftRight size={15} className="shrink-0 text-[#8b7880] dark:text-white/60" /></button>)}
+                        {matches.slice(0, 1).map((person) => <button key={`match-${person.id}`} type="button" onClick={() => { setLikesView('matches'); setTab('likes'); }} className="flex w-full items-center gap-3 rounded-2xl bg-[#f8f9fd] p-2.5 text-left transition hover:bg-[#f0f1f5] dark:bg-white/5 dark:hover:bg-white/10"><span className="h-10 w-10 shrink-0 overflow-hidden rounded-full bg-white dark:bg-white/10">{person.photo_url ? <img src={person.photo_url} alt="" className={"h-full w-full object-cover"} /> : <span className="flex h-full w-full items-center justify-center text-sm font-extrabold text-[#625852] dark:text-white/70">{person.display_name.charAt(0).toUpperCase()}</span>}</span><span className="min-w-0 flex-1"><span className="block truncate text-sm font-bold text-[#302831] dark:text-white">{person.display_name}</span><span className="block text-xs text-[#756960] dark:text-white/60">Nouveau match · Voir les matches</span></span><ArrowLeftRight size={15} className="shrink-0 text-[#8b7880] dark:text-white/60" /></button>)}
                       </div>}
                     </section>
                     <section className="overflow-hidden rounded-[24px] border border-[#eee7e7] bg-white shadow-[0_10px_30px_rgba(83,46,32,.06)] dark:border-white/10 dark:bg-[#19191f]">
@@ -2245,7 +2271,7 @@ export default function EspacePage() {
                     >
                       <div className="relative h-[240px] overflow-hidden sm:h-[300px]">
                         {profileItem.photo_url ? (
-                          <img src={profileItem.photo_url} alt={profileItem.display_name} className={'h-full w-full object-cover transition duration-500 group-hover:scale-105 ' + (profileItem.blur_profile_photo ? 'scale-110 blur-lg' : '')} />
+                          <img src={profileItem.photo_url} alt={profileItem.display_name} className={'h-full w-full object-cover transition duration-500 group-hover:scale-105 '} />
                         ) : (
                           <div className="flex h-full w-full items-center justify-center bg-[#f8f9fd] text-4xl font-black text-[#1a6b68]">
                             {profileItem.display_name.charAt(0).toUpperCase()}
@@ -2568,7 +2594,7 @@ export default function EspacePage() {
                         >
                           <div className="relative shrink-0">
                             <div className="h-12 w-12 overflow-hidden rounded-full border-2 border-[#f3e9dc]">
-                              <img src={otherProfile?.photo_url} alt={otherProfile?.display_name} className={'h-full w-full object-cover ' + (otherProfile?.blur_profile_photo ? 'scale-110 blur-lg' : '')} />
+                              <img src={otherProfile?.photo_url} alt={otherProfile?.display_name} className={'h-full w-full object-cover '} />
                             </div>
                             {unreadCount > 0 && (
                               <span className="absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-[#ec3b78] text-[10px] font-extrabold text-white">
@@ -2605,7 +2631,7 @@ export default function EspacePage() {
                       </button>
                       <button type="button" onClick={() => void openActiveConversationProfile()} aria-label={`Voir le profil de ${activeConversationProfile?.display_name || 'cet utilisateur'}`} className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#f3e9dc] bg-[#f8f9fd] text-sm font-bold text-[#1a6b68] transition hover:ring-2 hover:ring-[#ec3b78]/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ec3b78]">
                         {activeConversationProfile?.photo_url ? (
-                          <img src={activeConversationProfile.photo_url} alt="" className={'h-full w-full object-cover ' + (activeConversationProfile.blur_profile_photo ? 'scale-110 blur-lg' : '')} />
+                          <img src={activeConversationProfile.photo_url} alt="" className={'h-full w-full object-cover '} />
                         ) : (
                           activeConversationProfile?.display_name?.charAt(0).toUpperCase() || '?'
                         )}
@@ -2718,7 +2744,7 @@ export default function EspacePage() {
                     return (
                       <article key={p.id} className="group relative aspect-[3/4] overflow-hidden rounded-[24px] bg-[#e5e7eb] shadow-[0_8px_24px_rgba(20,20,30,.12)] dark:bg-[#25252b]">
                         <button type="button" onClick={() => { setProfileDetailPhotoIndex(0); setSelectedProfileDetail(p); }} aria-label={`Voir le profil de ${p.display_name}`} className="absolute inset-0 h-full w-full text-left">
-                          <img src={p.photo_url} alt={p.display_name} className={'h-full w-full object-cover transition duration-500 group-hover:scale-[1.03] ' + (p.blur_profile_photo ? 'scale-110 blur-lg' : '')} />
+                          <img src={p.photo_url} alt={p.display_name} className={'h-full w-full object-cover transition duration-500 group-hover:scale-[1.03] '} />
                           <span className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/10 to-black/5" />
                           {likesView === 'visitors' ? (
                             <span className="absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full bg-black/45 px-3 py-1.5 text-[9px] font-extrabold uppercase tracking-[.12em] text-white backdrop-blur-sm sm:left-4 sm:top-4 sm:text-[10px]"><Eye size={12} /> Visite</span>
@@ -2767,7 +2793,7 @@ export default function EspacePage() {
                   {matches.map((p) => (
                     <article key={p.id} className="group relative aspect-[3/4] overflow-hidden rounded-[24px] bg-[#e5e7eb] shadow-[0_8px_24px_rgba(20,20,30,.12)] dark:bg-[#25252b]">
                       <button type="button" onClick={() => { setProfileDetailPhotoIndex(0); setSelectedProfileDetail(p); }} aria-label={`Voir le profil de ${p.display_name}`} className="absolute inset-0 h-full w-full text-left">
-                        <img src={p.photo_url} alt={p.display_name} className={'h-full w-full object-cover transition duration-500 group-hover:scale-[1.03] ' + (p.blur_profile_photo ? 'scale-110 blur-lg' : '')} />
+                        <img src={p.photo_url} alt={p.display_name} className={'h-full w-full object-cover transition duration-500 group-hover:scale-[1.03] '} />
                         <span className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/10 to-black/5" />
                         <span className="absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full bg-[#ec1689] px-3 py-1.5 text-[9px] font-extrabold uppercase tracking-[.12em] text-white shadow-lg sm:left-4 sm:top-4 sm:text-[10px]"><Heart size={12} fill="currentColor" /> Match</span>
                         {p.show_online_status !== false && p.is_online && <span aria-label="En ligne" className="absolute right-3 top-3 h-3 w-3 rounded-full border-2 border-white bg-emerald-400 shadow sm:right-4 sm:top-4" />}
@@ -2977,7 +3003,7 @@ export default function EspacePage() {
               <button type="button" onClick={() => setSelectedProfileDetail(null)} aria-label="Fermer le profil" className="mt-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#eceef4] text-[#515565] ring-1 ring-[#e1e3eb] transition hover:bg-[#e3e5ed] dark:bg-white/10 dark:text-white dark:ring-white/10 dark:hover:bg-white/15"><X size={21} /></button>
             </header>
             <div className="relative mx-4 h-[min(52dvh,540px)] min-h-[320px] overflow-hidden rounded-[28px] bg-[#e4e6ed] shadow-[0_24px_70px_rgba(35,38,55,.18)] dark:bg-[#24242c] sm:mx-8 sm:rounded-[34px]">
-              {selectedProfilePhotos.length ? <img key={profileDetailPhotoIndex} src={selectedProfilePhotos[profileDetailPhotoIndex % selectedProfilePhotos.length]} alt={`${selectedProfileDetail.display_name}, photo ${profileDetailPhotoIndex + 1}`} className={'h-full w-full object-cover transition-opacity duration-700 ' + (selectedProfileDetail.blur_profile_photo ? 'scale-110 blur-lg' : '')} /> : <div className="flex h-full items-center justify-center text-8xl font-black text-white/50">{selectedProfileDetail.display_name.charAt(0).toUpperCase()}</div>}
+              {selectedProfilePhotos.length ? <img key={profileDetailPhotoIndex} src={selectedProfilePhotos[profileDetailPhotoIndex % selectedProfilePhotos.length]} alt={`${selectedProfileDetail.display_name}, photo ${profileDetailPhotoIndex + 1}`} className={'h-full w-full object-cover transition-opacity duration-700 '} /> : <div className="flex h-full items-center justify-center text-8xl font-black text-white/50">{selectedProfileDetail.display_name.charAt(0).toUpperCase()}</div>}
               <div className="pointer-events-none absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-black/65 to-transparent" />
               {selectedProfilePhotos.length > 1 && <><button type="button" aria-label="Photo précédente" onClick={() => setProfileDetailPhotoIndex((index) => (index - 1 + selectedProfilePhotos.length) % selectedProfilePhotos.length)} className="absolute inset-y-12 left-0 w-1/3" /><button type="button" aria-label="Photo suivante" onClick={() => setProfileDetailPhotoIndex((index) => (index + 1) % selectedProfilePhotos.length)} className="absolute inset-y-12 right-0 w-1/3" /></>}
               <div className="absolute bottom-4 left-5 right-5 flex items-end justify-between"><div>{selectedProfileDetail.profession && <p className="text-sm font-semibold text-white/90">{selectedProfileDetail.profession}</p>}<p className="mt-1 text-xs text-white/65">{selectedProfilePhotos.length > 1 ? `${(profileDetailPhotoIndex % selectedProfilePhotos.length) + 1} / ${selectedProfilePhotos.length} photos` : 'Photo de profil'}</p></div></div>
