@@ -142,7 +142,15 @@ export function Navbar({ isAdminMode = false, isModeratorMode = false }: { isAdm
     }
 
     let cancelled = false;
-    setMiniProfile(null);
+    setMiniProfile({
+      userId: user.id,
+      display_name: user.user_metadata?.full_name || 'Mon profil',
+      photo_url: fallbackAvatar,
+      is_online: true,
+      show_online_status: true,
+      show_distance: true,
+      city: '',
+    });
     const loadMiniProfile = async () => {
       const { data } = await supabase
         .from('profiles')
@@ -154,7 +162,8 @@ export function Navbar({ isAdminMode = false, isModeratorMode = false }: { isAdm
           userId: user.id,
           display_name: data.full_name || 'Mon profil',
           photo_url: data.avatar_urls?.find((url: string) => !url.includes('images.pexels.com/photos/733872/')) || fallbackAvatar,
-          is_online: Boolean(data.is_online),
+          // Tant que la session est connectée, son propre indicateur reste vert.
+          is_online: true,
           show_online_status: data.show_online_status !== false,
           show_distance: data.show_distance !== false,
           city: data.city || '',
