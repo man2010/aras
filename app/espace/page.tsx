@@ -321,7 +321,7 @@ export default function EspacePage() {
   const { user, loading: authLoading, setUnreadCount, signOut } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [tab, setTab] = useState<Tab>(getInitialEspaceTab);
+  const [tab, setTabState] = useState<Tab>(getInitialEspaceTab);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [profileLoading, setProfileLoading] = useState(true);
   const [profileLoadError, setProfileLoadError] = useState(false);
@@ -674,6 +674,19 @@ export default function EspacePage() {
   const [blockedProfilesLoading, setBlockedProfilesLoading] = useState(false);
   const [chatActionsOpen, setChatActionsOpen] = useState(false);
 
+  const setTab = useCallback((nextTab: Tab) => {
+    if (nextTab === tab) return;
+    setTabState(nextTab);
+    const params = new URLSearchParams(window.location.search);
+    params.set('tab', nextTab);
+    if (nextTab !== 'messages') {
+      params.delete('conv');
+      params.delete('announcement');
+    }
+    if (nextTab !== 'likes') params.delete('like');
+    router.push(`/espace?${params.toString()}`, { scroll: false });
+  }, [tab, router]);
+
   const closeDiscoveryFilters = useCallback(() => {
     setShowDiscoveryFilters(false);
     if (searchFiltersReturnTo === 'profile') setTab('profile');
@@ -681,7 +694,7 @@ export default function EspacePage() {
       setTab('profile');
       setProfileSettingsOpen(true);
     }
-  }, [searchFiltersReturnTo]);
+  }, [searchFiltersReturnTo, setTab]);
 
   const loadBlockedProfiles = useCallback(async () => {
     if (!user) return;
@@ -794,7 +807,7 @@ export default function EspacePage() {
     };
     window.addEventListener('aras:show-profile-tab', showProfileTab);
     return () => window.removeEventListener('aras:show-profile-tab', showProfileTab);
-  }, []);
+  }, [setTab]);
 
   useEffect(() => {
     const openFilters = () => {
@@ -837,17 +850,19 @@ export default function EspacePage() {
       'settings-profile', 'settings-privacy', 'settings-security', 'settings-subscription', 'settings-help',
     ];
     if (tabParam && (validTabs as string[]).includes(tabParam)) {
-      setTab(tabParam as Tab);
+      setTabState(tabParam as Tab);
+    } else if (!convParam && !announcementId && !searchParams.get('like')) {
+      setTabState('decouverte');
     }
     if (convParam) {
       setActiveConv(convParam);
-      setTab('messages');
+      setTabState('messages');
     }
     if (announcementId && user) {
       let cancelled = false;
       setActiveModeratorAnnouncement(null);
       setActiveConv(null);
-      setTab('messages');
+      setTabState('messages');
       void supabase.from('user_notifications').select('id,title,body,created_at').eq('id', announcementId).eq('user_id', user.id).eq('kind', 'moderator_announcement').maybeSingle()
         .then(({ data }) => { if (!cancelled) setActiveModeratorAnnouncement(data); });
       return () => { cancelled = true; };
