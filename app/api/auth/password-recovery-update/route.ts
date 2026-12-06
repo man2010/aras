@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
+import { allowRecoveryRequest } from '@/lib/auth-recovery-rate-limit';
 
 export const runtime = 'nodejs';
 
@@ -31,19 +32,17 @@ export async function POST(request: Request) {
     const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
     if (!supabaseUrl || !serviceKey) return NextResponse.json({ error: 'Le service de réinitialisation est momentanément indisponible.' }, { status: 503 });
     const admin = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
-
-    let account: { id: string; email?: string } | undefined;
-    for (let page = 1; page <= 100; page += 1) {
-      const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 1000 });
-      if (error) throw new Error('user_lookup_failed');
-      account = data.users.find((candidate) => candidate.email?.toLowerCase() === email);
-      if (account || data.users.length < 1000) break;
+    if (!await allowRecoveryRequest(admin, request)) {
+      return NextResponse.json({ error: 'Trop de tentatives. Réessayez dans quelques minutes.' }, { status: 429, headers: { 'Cache-Control': 'no-store', 'Retry-After': '900' } });
     }
-    if (!account) return NextResponse.json({ error: 'La vérification a expiré. Demandez un nouveau code.' }, { status: 400 });
+
+    const { data: userId, error: userLookupError } = await admin.rpc('auth_user_id_by_email', { p_email: email });
+    if (userLookupError) throw new Error('user_lookup_failed');
+    if (!userId) return NextResponse.json({ error: 'Code incorrect ou expiré. Vérifiez le code reçu ou demandez-en un nouveau.' }, { status: 400 });
 
     const { data: recoveryCode, error: lookupError } = await admin.from('password_recovery_codes')
       .select('id,code_hash,attempts,expires_at,consumed_at')
-      .eq('user_id', account.id).eq('channel', 'email').is('consumed_at', null)
+      .eq('user_id', userId).eq('channel', 'email').is('consumed_at', null)
       .order('created_at', { ascending: false }).limit(1).maybeSingle();
     if (lookupError) throw new Error('recovery_lookup_failed');
     if (!recoveryCode || recoveryCode.attempts >= 5 || new Date(recoveryCode.expires_at).getTime() <= Date.now()) {
@@ -60,7 +59,7 @@ export async function POST(request: Request) {
     if (consumeError) throw new Error('recovery_consume_failed');
     if (!consumed) return NextResponse.json({ error: 'Ce code a déjà été utilisé. Demandez-en un nouveau.' }, { status: 400 });
 
-    const { error: updateError } = await admin.auth.admin.updateUserById(account.id, { password });
+    const { error: updateError } = await admin.auth.admin.updateUserById(userId, { password });
     if (updateError) {
       console.error('Impossible de modifier le mot de passe de récupération :', updateError);
       return NextResponse.json({ error: 'Supabase a refusé le nouveau mot de passe. Choisissez-en un autre et demandez un nouveau code.' }, { status: 400 });

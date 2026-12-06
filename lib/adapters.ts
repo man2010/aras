@@ -114,7 +114,7 @@ export function toProfile(row: ProfileRow): Profile {
     age: ageFromBirthdate(row.birthdate),
     city: row.city || 'Ville non renseignée',
     bio: row.bio || '',
-    photo_url: photos[0] || fallbackPhoto,
+    photo_url: photos[0] || (row.blur_profile_photo ? '/images/default-avatar.svg' : fallbackPhoto),
     interests: row.interests || [],
     profession: row.profession || '',
     is_verified: Boolean(row.is_verified),

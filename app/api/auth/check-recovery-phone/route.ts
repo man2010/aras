@@ -1,6 +1,8 @@
 import { createClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
 import { isValidPhone, normalizePhone } from '@/lib/phone';
+import { getSupabaseAdmin } from '@/lib/supabase-admin';
+import { allowRecoveryRequest } from '@/lib/auth-recovery-rate-limit';
 
 export const runtime = 'nodejs';
 
@@ -13,25 +15,27 @@ export async function POST(request: Request) {
     }
 
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-    if (!supabaseUrl || !serviceKey) {
-      return NextResponse.json({ error: 'La vérification est momentanément indisponible.' }, { status: 503 });
+    const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    if (!supabaseUrl || !anonKey) {
+      return NextResponse.json({ error: 'La vérification est momentanément indisponible.' }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
+    }
+    const admin = getSupabaseAdmin();
+    if (!admin) return NextResponse.json({ error: 'La vérification est momentanément indisponible.' }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
+    if (!await allowRecoveryRequest(admin, request)) {
+      return NextResponse.json(
+        { ok: true, message: 'Si un compte correspond à ces coordonnées, un code a été envoyé.' },
+        { headers: { 'Cache-Control': 'no-store', 'Retry-After': '900' } },
+      );
     }
 
-    const admin = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
-    const normalizedPhone = normalizePhone(phone);
-    for (let page = 1; page <= 100; page += 1) {
-      const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 1000 });
-      if (error) {
-        return NextResponse.json({ error: 'La vérification est momentanément indisponible.' }, { status: 503 });
-      }
-      if (data.users.some((user) => user.phone && normalizePhone(user.phone) === normalizedPhone)) {
-        return NextResponse.json({ ok: true });
-      }
-      if (data.users.length < 1000) break;
-    }
-
-    return NextResponse.json({ error: 'Aucun compte ARAS n’est associé à ce numéro de téléphone.' }, { status: 404 });
+    // Let Supabase Auth handle the OTP lookup and its provider-side limits.
+    // Return the same result whether the number exists or not.
+    const auth = createClient(supabaseUrl, anonKey, { auth: { persistSession: false, autoRefreshToken: false } });
+    await auth.auth.signInWithOtp({ phone: normalizePhone(phone), options: { shouldCreateUser: false } });
+    return NextResponse.json(
+      { ok: true, message: 'Si un compte correspond à ces coordonnées, un code a été envoyé.' },
+      { headers: { 'Cache-Control': 'no-store' } },
+    );
   } catch {
     return NextResponse.json({ error: 'La vérification est momentanément indisponible.' }, { status: 503 });
   }

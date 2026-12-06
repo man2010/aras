@@ -108,9 +108,6 @@ export default function ConnexionPage() {
       const result = await response?.json().catch(() => null) as { error?: string } | null;
       if (!response?.ok) {
         sendError = result?.error || 'Impossible de vérifier ce numéro pour le moment.';
-      } else {
-        const { error } = await supabase.auth.signInWithOtp({ phone: destination, options: { shouldCreateUser: false } });
-        if (error) sendError = 'Le code SMS n’a pas pu être envoyé. Vérifiez le numéro puis réessayez.';
       }
     }
     if (sendError) {
@@ -152,8 +149,12 @@ export default function ConnexionPage() {
       }).catch(() => null);
       resendError = !response?.ok;
     } else {
-      const { error } = await supabase.auth.signInWithOtp({ phone: recoveryContact, options: { shouldCreateUser: false } });
-      resendError = Boolean(error);
+      const response = await fetch('/api/auth/check-recovery-phone', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: recoveryContact }),
+      }).catch(() => null);
+      resendError = !response?.ok;
     }
     setRecoveryMessage(resendError
       ? 'Impossible de renvoyer le code tout de suite. Réessayez dans quelques instants.'

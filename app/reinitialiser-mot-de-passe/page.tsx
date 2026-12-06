@@ -83,8 +83,12 @@ export default function ResetPasswordPage() {
       }).catch(() => null);
       resendError = !response?.ok;
     } else {
-      const { error } = await supabase.auth.signInWithOtp({ phone: contact, options: { shouldCreateUser: false } });
-      resendError = Boolean(error);
+      const response = await fetch('/api/auth/check-recovery-phone', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: contact }),
+      }).catch(() => null);
+      resendError = !response?.ok;
     }
     setMessage(resendError
       ? 'Impossible de renvoyer le code tout de suite. Réessayez dans quelques instants.'
