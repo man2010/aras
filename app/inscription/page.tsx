@@ -14,6 +14,7 @@ import { requestHumanVerification } from '@/lib/verify-human-client';
 import { getAuthRedirectOrigin, supabase } from '@/lib/supabase';
 
 type Method = 'email' | 'phone';
+const RESEND_COOLDOWN_SECONDS = 5 * 60;
 
 function isStrongPassword(value: string) {
   return value.length >= 8 && /[A-Z]/.test(value) && /\d/.test(value) && /[^A-Za-z0-9]/.test(value);
@@ -31,7 +32,7 @@ export default function InscriptionPage() {
   const [needsVerification, setNeedsVerification] = useState(false);
   const [pendingContact, setPendingContact] = useState('');
   const [verificationCode, setVerificationCode] = useState('');
-  const [countdown, setCountdown] = useState(30);
+  const [countdown, setCountdown] = useState(RESEND_COOLDOWN_SECONDS);
   const [canResend, setCanResend] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState('');
   const [pendingHumanProof, setPendingHumanProof] = useState('');
@@ -73,7 +74,7 @@ export default function InscriptionPage() {
     }
   };
 
-  // Timer pour l'expiration du code (30 secondes)
+  // Délai anti-spam avant de pouvoir demander un nouveau code.
   useEffect(() => {
     let interval: NodeJS.Timeout;
     if (needsVerification && countdown > 0) {
@@ -196,7 +197,7 @@ export default function InscriptionPage() {
 
     setPendingContact(contact);
     setNeedsVerification(true);
-    setCountdown(30);
+    setCountdown(RESEND_COOLDOWN_SECONDS);
     setCanResend(false);
     setSuccess(true);
     setMessage(method === 'phone' ? 'Un code SMS a été envoyé. Saisissez-le pour confirmer votre compte.' : 'Un email de confirmation a été envoyé. Suivez le lien reçu pour activer votre compte.');
@@ -232,7 +233,7 @@ export default function InscriptionPage() {
       }
     }
 
-    setCountdown(30);
+    setCountdown(RESEND_COOLDOWN_SECONDS);
     setCanResend(false);
     setSuccess(true);
     setMessage(method === 'phone' ? 'Un nouveau code SMS a été envoyé.' : 'Un nouvel email de confirmation a été envoyé.');
@@ -319,14 +320,14 @@ export default function InscriptionPage() {
           <div className="mt-6 grid grid-cols-2 gap-2 rounded-full bg-[#f8f9fd] p-1">
             <button
               type="button"
-              onClick={() => { setMethod('email'); setNeedsVerification(false); setVerificationCode(''); setPendingContact(''); setMessage(''); setCountdown(30); setCanResend(false); setTurnstileToken(''); setPendingHumanProof(''); }}
+              onClick={() => { setMethod('email'); setNeedsVerification(false); setVerificationCode(''); setPendingContact(''); setMessage(''); setCountdown(RESEND_COOLDOWN_SECONDS); setCanResend(false); setTurnstileToken(''); setPendingHumanProof(''); }}
               className={`rounded-full px-4 py-3 text-sm font-extrabold transition ${method === 'email' ? 'bg-[#ec3b78] text-white shadow-[0_8px_20px_rgba(236,59,120,.22)]' : 'text-[#756960] hover:text-[#ec3b78]'}`}
             >
               <span className="inline-flex items-center gap-2"><Mail size={15} /> Email</span>
             </button>
             <button
               type="button"
-              onClick={() => { setMethod('phone'); setNeedsVerification(false); setVerificationCode(''); setPendingContact(''); setMessage(''); setCountdown(30); setCanResend(false); setTurnstileToken(''); setPendingHumanProof(''); }}
+              onClick={() => { setMethod('phone'); setNeedsVerification(false); setVerificationCode(''); setPendingContact(''); setMessage(''); setCountdown(RESEND_COOLDOWN_SECONDS); setCanResend(false); setTurnstileToken(''); setPendingHumanProof(''); }}
               className={`rounded-full px-4 py-3 text-sm font-extrabold transition ${method === 'phone' ? 'bg-[#ec3b78] text-white shadow-[0_8px_20px_rgba(236,59,120,.22)]' : 'text-[#756960] hover:text-[#ec3b78]'}`}
             >
               <span className="inline-flex items-center gap-2"><Phone size={15} /> Téléphone</span>
@@ -454,15 +455,9 @@ export default function InscriptionPage() {
                     ? `Un code SMS a été envoyé à ${pendingContact}.`
                     : `Un email a été envoyé à ${pendingContact}.`}
                 </p>
-                {countdown > 0 ? (
-                  <p className="mt-2 text-xs font-bold text-[#1a6b68]">
-                    Code valide pendant {countdown} seconde{countdown > 1 ? 's' : ''}
-                  </p>
-                ) : (
-                  <p className="mt-2 text-xs font-bold text-[#c92e63]">
-                    Code expiré
-                  </p>
-                )}
+                <p className="mt-2 text-xs font-bold text-[#1a6b68]">
+                  {canResend ? 'Vous pouvez demander un nouveau code.' : `Vous pourrez renvoyer un code dans ${Math.floor(countdown / 60)} min ${String(countdown % 60).padStart(2, '0')} s.`}
+                </p>
               </div>
 
               <label className="block text-xs font-extrabold text-[#625852]">
@@ -472,21 +467,18 @@ export default function InscriptionPage() {
                   onChange={(e) => setVerificationCode(e.target.value)}
                   inputMode="numeric"
                   placeholder="123456"
-                  disabled={countdown === 0}
                   className="mt-2 w-full rounded-xl border border-[#dfd2c6] bg-white px-4 py-3.5 text-sm outline-none transition focus:border-[#ec3b78] disabled:opacity-50 disabled:cursor-not-allowed"
                 />
               </label>
 
-              {countdown === 0 && (
-                <button
-                  onClick={handleResendCode}
-                  disabled={loading}
-                  className="flex items-center justify-center gap-2 w-full rounded-full border border-[#ec3b78] bg-white px-4 py-3 text-sm font-extrabold text-[#ec3b78] transition hover:bg-[#f8f9fd] disabled:opacity-50"
-                >
-                  <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
-                  {loading ? 'Envoi en cours...' : 'Renvoyer le code'}
-                </button>
-              )}
+              <button
+                onClick={handleResendCode}
+                disabled={loading || !canResend}
+                className="flex w-full items-center justify-center gap-2 rounded-full border border-[#ec3b78] bg-white px-4 py-3 text-sm font-extrabold text-[#ec3b78] transition hover:bg-[#f8f9fd] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
+                {loading ? 'Envoi en cours...' : canResend ? 'Renvoyer le code' : `Renvoyer dans ${Math.floor(countdown / 60)}:${String(countdown % 60).padStart(2, '0')}`}
+              </button>
 
               {message && (
                 <div className={`flex items-start gap-2 rounded-xl px-4 py-3 text-sm ${success ? 'bg-[#e5f0ed] text-[#1a6b68]' : 'bg-[#fae4e2] text-[#c92e63]'}`}>
@@ -497,7 +489,7 @@ export default function InscriptionPage() {
 
               <button
                 onClick={handleVerify}
-                disabled={loading || !verificationCode.trim() || countdown === 0}
+                disabled={loading || !verificationCode.trim()}
                 className="w-full rounded-full bg-[#1a6b68] py-4 text-sm font-extrabold text-white transition hover:bg-[#125552] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {loading ? 'Vérification...' : 'Confirmer mon compte'}
