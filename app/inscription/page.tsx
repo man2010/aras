@@ -4,13 +4,11 @@ import { FormEvent, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { ArrowRight, Check, Eye, EyeOff, LockKeyhole, Mail, Phone, RefreshCw, ShieldCheck, X } from 'lucide-react';
+import { ArrowRight, Check, Eye, EyeOff, LockKeyhole, Mail, Phone, RefreshCw, X } from 'lucide-react';
 import { GoogleIcon } from '@/components/google-icon';
 import { AuthPhoneInput } from '@/components/auth-phone-input';
 import { normalizePhone, isValidPhone } from '@/lib/phone';
-import { HumanVerification } from '@/components/human-verification';
 import { createProfileAfterSignup } from '@/lib/create-profile';
-import { requestHumanVerification } from '@/lib/verify-human-client';
 import { getAuthRedirectOrigin, supabase } from '@/lib/supabase';
 
 type Method = 'email' | 'phone';
@@ -34,12 +32,10 @@ export default function InscriptionPage() {
   const [verificationCode, setVerificationCode] = useState('');
   const [countdown, setCountdown] = useState(RESEND_COOLDOWN_SECONDS);
   const [canResend, setCanResend] = useState(false);
-  const [turnstileToken, setTurnstileToken] = useState('');
-  const [pendingHumanProof, setPendingHumanProof] = useState('');
 
   const canSubmit = useMemo(() => {
-    return isStrongPassword(password) && Boolean(turnstileToken);
-  }, [password, turnstileToken]);
+    return isStrongPassword(password);
+  }, [password]);
   const passwordChecks = useMemo(() => [
     { label: '8 caractères minimum', valid: password.length >= 8 },
     { label: 'Une majuscule', valid: /[A-Z]/.test(password) },
@@ -87,17 +83,12 @@ export default function InscriptionPage() {
     return () => clearInterval(interval);
   }, [needsVerification, countdown]);
 
-  const finalizeProfile = async (displayName: string, humanProof: string) => {
-    const result = await createProfileAfterSignup(displayName, humanProof);
+  const finalizeProfile = async (displayName: string) => {
+    const result = await createProfileAfterSignup(displayName);
     if (!result.ok) {
       setMessage(result.error);
       setSuccess(false);
       return false;
-    }
-    if (!result.is_verified) {
-      setMessage(
-        'Compte créé. Votre profil n’est pas marqué « vérifié » : la vérification anti-robot n’a pas abouti. Vous pouvez continuer l’inscription.'
-      );
     }
     return true;
   };
@@ -130,21 +121,6 @@ export default function InscriptionPage() {
       setLoading(false);
       return;
     }
-
-    if (!turnstileToken) {
-      setMessage('Veuillez confirmer que vous n’êtes pas un robot.');
-      setLoading(false);
-      return;
-    }
-
-    const humanCheck = await requestHumanVerification(turnstileToken);
-    if (!humanCheck.ok) {
-      setMessage(humanCheck.error);
-      setTurnstileToken('');
-      setLoading(false);
-      return;
-    }
-    setPendingHumanProof(humanCheck.proof);
 
     const payload =
       method === 'email'
@@ -181,7 +157,7 @@ export default function InscriptionPage() {
 
     if (data.user && data.session) {
       const displayName = method === 'email' ? contact.split('@')[0] : contact;
-      const profileOk = await finalizeProfile(displayName, humanCheck.proof);
+      const profileOk = await finalizeProfile(displayName);
       if (!profileOk) {
         setLoading(false);
         return;
@@ -258,7 +234,7 @@ export default function InscriptionPage() {
       }
 
       if (data.user) {
-        const profileOk = await finalizeProfile(pendingContact, pendingHumanProof);
+        const profileOk = await finalizeProfile(pendingContact);
         if (!profileOk) {
           setLoading(false);
           return;
@@ -285,7 +261,7 @@ export default function InscriptionPage() {
       }
 
       if (data.user) {
-        const profileOk = await finalizeProfile(pendingContact.split('@')[0], pendingHumanProof);
+        const profileOk = await finalizeProfile(pendingContact.split('@')[0]);
         if (!profileOk) {
           setLoading(false);
           return;
@@ -320,14 +296,14 @@ export default function InscriptionPage() {
           <div className="mt-6 grid grid-cols-2 gap-2 rounded-full bg-[#f8f9fd] p-1">
             <button
               type="button"
-              onClick={() => { setMethod('email'); setNeedsVerification(false); setVerificationCode(''); setPendingContact(''); setMessage(''); setCountdown(RESEND_COOLDOWN_SECONDS); setCanResend(false); setTurnstileToken(''); setPendingHumanProof(''); }}
+              onClick={() => { setMethod('email'); setNeedsVerification(false); setVerificationCode(''); setPendingContact(''); setMessage(''); setCountdown(RESEND_COOLDOWN_SECONDS); setCanResend(false); }}
               className={`rounded-full px-4 py-3 text-sm font-extrabold transition ${method === 'email' ? 'bg-[#ec3b78] text-white shadow-[0_8px_20px_rgba(236,59,120,.22)]' : 'text-[#756960] hover:text-[#ec3b78]'}`}
             >
               <span className="inline-flex items-center gap-2"><Mail size={15} /> Email</span>
             </button>
             <button
               type="button"
-              onClick={() => { setMethod('phone'); setNeedsVerification(false); setVerificationCode(''); setPendingContact(''); setMessage(''); setCountdown(RESEND_COOLDOWN_SECONDS); setCanResend(false); setTurnstileToken(''); setPendingHumanProof(''); }}
+              onClick={() => { setMethod('phone'); setNeedsVerification(false); setVerificationCode(''); setPendingContact(''); setMessage(''); setCountdown(RESEND_COOLDOWN_SECONDS); setCanResend(false); }}
               className={`rounded-full px-4 py-3 text-sm font-extrabold transition ${method === 'phone' ? 'bg-[#ec3b78] text-white shadow-[0_8px_20px_rgba(236,59,120,.22)]' : 'text-[#756960] hover:text-[#ec3b78]'}`}
             >
               <span className="inline-flex items-center gap-2"><Phone size={15} /> Téléphone</span>
@@ -418,18 +394,6 @@ export default function InscriptionPage() {
                   <input type="checkbox" name="over18" className="mt-1 h-4 w-4 accent-[#ec3b78]" />
                   <span>Je confirme avoir plus de 18 ans.</span>
                 </label>
-              </div>
-
-              <div className="rounded-2xl bg-white p-4">
-                <p className="mb-3 flex items-center gap-2 text-xs font-extrabold text-[#625852]">
-                  <ShieldCheck size={14} className="text-[#1a6b68]" />
-                  Vérification rapide (anti-robot)
-                </p>
-                <HumanVerification
-                  onToken={setTurnstileToken}
-                  onExpire={() => setTurnstileToken('')}
-                  onError={() => setTurnstileToken('')}
-                />
               </div>
 
               {message && (

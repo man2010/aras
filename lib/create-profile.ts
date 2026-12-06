@@ -28,11 +28,8 @@ export async function ensureProfile(userId: string, fallbackName: string) {
   );
 }
 
-/** Crée ou met à jour le profil après inscription, avec vérification humaine côté serveur. */
-export async function createProfileAfterSignup(
-  displayName: string,
-  humanProof: string
-): Promise<CreateProfileResult> {
+/** Crée ou met à jour le profil après inscription. */
+export async function createProfileAfterSignup(displayName: string): Promise<CreateProfileResult> {
   const { data: sessionData } = await supabase.auth.getSession();
   const accessToken = sessionData.session?.access_token;
   if (!accessToken) {
@@ -45,7 +42,7 @@ export async function createProfileAfterSignup(
       'Content-Type': 'application/json',
       Authorization: `Bearer ${accessToken}`,
     },
-    body: JSON.stringify({ displayName, humanProof }),
+    body: JSON.stringify({ displayName }),
   });
 
   const payload = (await response.json()) as { error?: string; is_verified?: boolean };

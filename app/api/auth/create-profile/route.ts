@@ -1,7 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
-import { parseHumanProof } from '@/lib/human-proof';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? process.env.SUPABASE_URL ?? '';
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? process.env.SUPABASE_ANON_KEY ?? '';
@@ -22,7 +21,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Session requise.' }, { status: 401 });
   }
 
-  let body: { humanProof?: string; displayName?: string };
+  let body: { displayName?: string };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -33,7 +32,6 @@ export async function POST(request: Request) {
   if (!isValidDisplayName(displayName)) {
     return NextResponse.json({ error: 'Saisissez un nom ou pseudo différent d’une suite de chiffres.' }, { status: 400 });
   }
-  const humanProof = String(body.humanProof ?? '').trim();
 
   const userClient = createClient(supabaseUrl, supabaseAnonKey, {
     auth: { persistSession: false, autoRefreshToken: false },
@@ -43,14 +41,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Session invalide ou expirée.' }, { status: 401 });
   }
 
-  const parsedProof = parseHumanProof(humanProof);
-  if (parsedProof === null) {
-    return NextResponse.json(
-      { error: 'Vérification anti-robot expirée ou invalide. Revenez à l’étape précédente.' },
-      { status: 400 }
-    );
-  }
-  const humanVerified = parsedProof;
+  const humanVerified = false;
 
   const admin = getSupabaseAdmin();
   if (!admin) {
