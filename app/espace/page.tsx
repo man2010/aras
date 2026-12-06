@@ -28,6 +28,7 @@ function getInitialEspaceTab(): Tab {
 }
 
 const PROFILE_CARD_SELECT = 'id,updated_at,full_name,gender,birthdate,city,zone,bio,interests,languages,religion,caste,marital_status,smoking_habit,avatar_urls,lat,lng,is_active,is_online,last_seen_at,is_verified,is_premium,show_age,show_online_status,show_distance,blur_profile_photo,created_at,height,profession,profile_status,onboarding_completed';
+const DISCOVERY_PAGE_SIZE = 500;
 
 const PROFILE_INTEREST_OPTIONS = [
   { label: 'Musique', Icon: Music2 }, { label: 'Voyages', Icon: Plane }, { label: 'Cuisine', Icon: Utensils },
@@ -326,6 +327,8 @@ export default function EspacePage() {
   const [profileLoadError, setProfileLoadError] = useState(false);
   const [discoveryProfiles, setDiscoveryProfiles] = useState<Profile[]>([]);
   const [discoveryLoading, setDiscoveryLoading] = useState(true);
+  const discoverySyncCursorRef = useRef(new Date().toISOString());
+  const discoveryRefreshBusyRef = useRef(false);
   const [discoveryLikedIds, setDiscoveryLikedIds] = useState<Set<string>>(new Set());
   const [discoveryCityFilter, setDiscoveryCityFilter] = useState('');
   const [showDiscoveryFilters, setShowDiscoveryFilters] = useState(false);
@@ -928,6 +931,7 @@ export default function EspacePage() {
     setGalleryPhotos(Array(6).fill(null));
     (async () => {
       setDiscoveryLoading(true);
+      discoverySyncCursorRef.current = new Date().toISOString();
       const { data: existing, error: profileError } = await supabase.from('profiles').select('*').eq('id', user.id).maybeSingle();
       if (cancelled) return;
       if (profileError) {
@@ -973,14 +977,28 @@ export default function EspacePage() {
         });
       }
 
-      const { data: discoveryData } = await supabase
-        .from('profiles_visible')
-        .select(PROFILE_CARD_SELECT)
-        .order('created_at', { ascending: false });
+      const discoveryRows: ProfileRow[] = [];
+      let discoveryLoadFailed = false;
+      for (let offset = 0; ; offset += DISCOVERY_PAGE_SIZE) {
+        const { data, error } = await supabase
+          .from('profiles_visible')
+          .select(PROFILE_CARD_SELECT)
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(offset, offset + DISCOVERY_PAGE_SIZE - 1);
+        if (error) {
+          console.error('[espace] Impossible de charger tous les profils de découverte:', error.message);
+          discoveryLoadFailed = true;
+          break;
+        }
+        const page = (data ?? []) as ProfileRow[];
+        discoveryRows.push(...page);
+        if (page.length < DISCOVERY_PAGE_SIZE) break;
+      }
       if (cancelled) return;
 
-      if (discoveryData) {
-        const allProfiles = (discoveryData as ProfileRow[]).map(toProfile);
+      if (discoveryRows.length > 0 || !discoveryLoadFailed) {
+        const allProfiles = discoveryRows.map(toProfile);
         const currentGender = normalizeGender(existing?.gender);
         const targetGender = currentGender === 'homme' ? 'femme' : currentGender === 'femme' ? 'homme' : null;
         const candidates = allProfiles.filter((profileItem) => {
@@ -1788,26 +1806,54 @@ export default function EspacePage() {
   const desktopDiscoveryProfile = filteredDiscoveryProfiles[desktopDiscoverySafeIndex];
   const refreshCurrentDiscoveryProfiles = useCallback(async () => {
     const visibleIds = Array.from(new Set([mobileDiscoveryProfile?.id, desktopDiscoveryProfile?.id].filter((id): id is string => Boolean(id))));
-    if (!user) return;
-    const [visibleResult, recentResult] = await Promise.all([
-      visibleIds.length ? supabase.from('profiles_visible').select(PROFILE_CARD_SELECT).in('id', visibleIds) : Promise.resolve({ data: [] as ProfileRow[] }),
-      supabase.from('profiles_visible').select(PROFILE_CARD_SELECT).eq('is_active', true).order('created_at', { ascending: false }).limit(20),
-    ]);
-    const refreshed = new Map(((visibleResult.data ?? []) as ProfileRow[]).map((row) => {
-      const mapped = toProfile(row);
-      return [mapped.id, mapped] as const;
-    }));
-    const recent = ((recentResult.data ?? []) as ProfileRow[]).map(toProfile).filter((candidate) => {
+    if (!user || discoveryRefreshBusyRef.current) return;
+    discoveryRefreshBusyRef.current = true;
+    try {
+      const syncTo = new Date().toISOString();
+      const [visibleResult, changedRows] = await Promise.all([
+        visibleIds.length ? supabase.from('profiles_visible').select(PROFILE_CARD_SELECT).in('id', visibleIds) : Promise.resolve({ data: [] as ProfileRow[] }),
+        (async () => {
+          const rows: ProfileRow[] = [];
+          for (let offset = 0; ; offset += DISCOVERY_PAGE_SIZE) {
+            const { data, error } = await supabase
+              .from('profiles_visible')
+              .select(PROFILE_CARD_SELECT)
+              .eq('is_active', true)
+              .gt('updated_at', discoverySyncCursorRef.current)
+              .lte('updated_at', syncTo)
+              .order('updated_at', { ascending: true })
+              .order('id', { ascending: true })
+              .range(offset, offset + DISCOVERY_PAGE_SIZE - 1);
+            if (error) {
+              console.error('[espace] Impossible de synchroniser les nouveaux profils:', error.message);
+              return null;
+            }
+            const page = (data ?? []) as ProfileRow[];
+            rows.push(...page);
+            if (page.length < DISCOVERY_PAGE_SIZE) return rows;
+          }
+        })(),
+      ]);
+      if (changedRows === null) return;
+      discoverySyncCursorRef.current = syncTo;
+      const refreshed = new Map(((visibleResult.data ?? []) as ProfileRow[]).map((row) => {
+        const mapped = toProfile(row);
+        return [mapped.id, mapped] as const;
+      }));
       const ownGender = normalizeGender(profile?.gender);
       const targetGender = ownGender === 'homme' ? 'femme' : ownGender === 'femme' ? 'homme' : null;
-      return candidate.id !== user.id && targetGender !== null && normalizeGender(candidate.gender) === targetGender;
-    });
-    setDiscoveryProfiles((current) => {
-      const currentIds = new Set(current.map((item) => item.id));
-      const updatedCurrent = current.map((item) => refreshed.get(item.id) ?? item);
-      const newCandidates = recent.filter((candidate) => !currentIds.has(candidate.id));
-      return [...updatedCurrent, ...newCandidates];
-    });
+      const changedCandidates = changedRows.map(toProfile).filter((candidate) =>
+        candidate.id !== user.id && targetGender !== null && normalizeGender(candidate.gender) === targetGender,
+      );
+      setDiscoveryProfiles((current) => {
+        const currentIds = new Set(current.map((item) => item.id));
+        const updatedCurrent = current.map((item) => refreshed.get(item.id) ?? item);
+        const newCandidates = changedCandidates.filter((candidate) => !currentIds.has(candidate.id));
+        return [...updatedCurrent, ...newCandidates];
+      });
+    } finally {
+      discoveryRefreshBusyRef.current = false;
+    }
   }, [user, profile?.gender, mobileDiscoveryProfile?.id, desktopDiscoveryProfile?.id]);
 
   useEffect(() => {
