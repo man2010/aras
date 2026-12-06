@@ -490,7 +490,7 @@ export function Navbar({ isAdminMode = false, isModeratorMode = false }: { isAdm
           </div>
         )}
 
-        <div className="hidden shrink-0 items-center gap-3 whitespace-nowrap text-[13px] font-bold text-[#625852] nav:flex">
+        <div className="hidden shrink-0 items-center gap-5 whitespace-nowrap text-[13px] font-bold text-[#625852] nav:flex">
           {!user && (
             <>
               <Link href="/decouverte" className="transition hover:text-[#ec3b78]">Découverte</Link>
