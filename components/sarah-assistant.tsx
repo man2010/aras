@@ -1,7 +1,7 @@
 'use client';
 
 import Image from 'next/image';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { X, SendHorizonal } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 
@@ -93,6 +93,7 @@ function renderAssistantAnswer(content: string) {
 }
 
 export function SarahAssistant() {
+  const [enabled, setEnabled] = useState<boolean | null>(null);
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
@@ -100,6 +101,29 @@ export function SarahAssistant() {
   const [messages, setMessages] = useState<ChatItem[]>([
     { role: 'assistant', content: 'Bonjour, je suis SARA. Je peux vous aider sur ARAS, les profils, les messages, les tarifs ou l’inscription.' },
   ]);
+
+  useEffect(() => {
+    let active = true;
+    const refreshAvailability = async () => {
+      try {
+        const response = await fetch('/api/sarah/status', { cache: 'no-store' });
+        const data = (await response.json()) as { enabled?: boolean };
+        if (active) {
+          const isEnabled = response.ok && data.enabled === true;
+          setEnabled(isEnabled);
+          if (!isEnabled) setOpen(false);
+        }
+      } catch {
+        if (active) {
+          setEnabled(false);
+          setOpen(false);
+        }
+      }
+    };
+    void refreshAvailability();
+    const interval = window.setInterval(() => void refreshAvailability(), 15_000);
+    return () => { active = false; window.clearInterval(interval); };
+  }, []);
 
   const history = useMemo(
     () =>
@@ -149,6 +173,8 @@ export function SarahAssistant() {
       setLoading(false);
     }
   };
+
+  if (!enabled) return null;
 
   return (
     <>

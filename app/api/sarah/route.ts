@@ -66,13 +66,17 @@ export async function POST(request: Request) {
     let configuredDaily = { free: 5, premium: 20, elite: 50 };
     let userId: string | null = null;
     const admin = getSupabaseAdmin();
-    if (admin) {
+    if (!admin) {
+      return NextResponse.json({ error: 'SARA est temporairement indisponible.' }, { status: 503 });
+    }
+    {
       const token = request.headers.get('authorization')?.replace(/^Bearer\s+/i, '');
       if (token) {
         const { data: authData } = await admin.auth.getUser(token);
         userId = authData.user?.id ?? null;
       }
-      const { data: settings } = await admin.from('settings').select('key,value').in('key', ['sara_enabled', 'sara_system_instructions', 'sara_distress_fallback', 'sara_daily_free', 'sara_daily_premium', 'sara_daily_elite']);
+      const { data: settings, error: settingsError } = await admin.from('settings').select('key,value').in('key', ['sara_enabled', 'sara_system_instructions', 'sara_distress_fallback', 'sara_daily_free', 'sara_daily_premium', 'sara_daily_elite']);
+      if (settingsError) return NextResponse.json({ error: 'SARA est temporairement indisponible.' }, { status: 503 });
       const values = Object.fromEntries((settings ?? []).map((row) => [row.key, row.value]));
       if (values.sara_enabled === 'false') {
         await recordUsage(admin, 'disabled', null, startedAt, userId);
