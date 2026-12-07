@@ -1,6 +1,6 @@
 'use client';
 
-import { Dispatch, FormEvent, SetStateAction, useCallback, useEffect, useRef, useState } from 'react';
+import { Dispatch, FormEvent, PointerEvent as ReactPointerEvent, SetStateAction, useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { User, MessageCircle, Heart, CalendarDays, ArrowRight, ArrowLeft, ArrowDownLeft, ArrowUpRight, ArrowLeftRight, ShieldCheck, Send, Plus, Check, CircleCheck, X, CheckCheck, Search, MapPin, Users, Eye, EyeOff, ChevronRight, ChevronDown, Flag, RotateCcw, AlertTriangle, Music2, Plane, Utensils, Dumbbell, BookOpen, Clapperboard, PartyPopper, Palette, Camera, Shirt, Laptop, Trees, Flower2, Gamepad2, PawPrint, Briefcase, Ruler, Languages, Cigarette, ClipboardList, Settings, SlidersHorizontal, Pencil, LockKeyhole, CircleHelp, LogOut, EllipsisVertical, Ban, Monitor, Trash2, UserRoundX } from 'lucide-react';
@@ -516,6 +516,14 @@ export default function EspacePage() {
           time: new Date(message.created_at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
         };
       }
+      for (const conversation of nextConversations) {
+        if (conversation.last_message === 'Message supprimé') {
+          nextLastMessages[conversation.id] = {
+            content: 'Message supprimé',
+            time: new Date(conversation.updated_at || conversation.created_at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
+          };
+        }
+      }
       setLastMessages(nextLastMessages);
     }
   }, [user]);
@@ -555,6 +563,10 @@ export default function EspacePage() {
         const updatedConversation = toConversation(payload.new as unknown as MatchRow);
         setConversations((current) => current.map((conversation) => conversation.id === updatedConversation.id ? { ...conversation, ...updatedConversation } : conversation)
           .sort((first, second) => new Date(second.updated_at || second.created_at).getTime() - new Date(first.updated_at || first.created_at).getTime()));
+        if (updatedConversation.last_message === 'Message supprimé') {
+          setLastMessages((current) => ({ ...current, [updatedConversation.id]: { content: 'Message supprimé', time: new Date(updatedConversation.updated_at || updatedConversation.created_at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) } }));
+          window.dispatchEvent(new CustomEvent('aras:message-deletion-updated', { detail: { matchId: updatedConversation.id } }));
+        }
         return;
       }
       window.clearTimeout(matchTimer);
@@ -673,6 +685,9 @@ export default function EspacePage() {
   const [blockedConversationIds, setBlockedConversationIds] = useState<Set<string>>(new Set());
   const [blockedProfilesLoading, setBlockedProfilesLoading] = useState(false);
   const [chatActionsOpen, setChatActionsOpen] = useState(false);
+  const [messageActionTarget, setMessageActionTarget] = useState<Message | null>(null);
+  const [messageDeleteBusy, setMessageDeleteBusy] = useState(false);
+  const messagePressRef = useRef<{ message: Message; x: number; y: number; timer: number } | null>(null);
 
   const setTab = useCallback((nextTab: Tab) => {
     if (nextTab === tab) return;
@@ -1136,16 +1151,23 @@ export default function EspacePage() {
     };
     const channel = supabase.channel(`active-conversation-${activeConv}`)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages', filter: `match_id=eq.${activeConv}` }, scheduleLoad)
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'messages', filter: `match_id=eq.${activeConv}` }, scheduleLoad)
       .subscribe((status) => { if (status === 'SUBSCRIBED') void loadActiveMessages(); });
     const refreshOnReturn = () => { if (document.visibilityState === 'visible') scheduleLoad(); };
+    const refreshAfterGlobalMessageDeletion = (event: Event) => {
+      const detail = (event as CustomEvent<{ matchId?: string }>).detail;
+      if (detail?.matchId === activeConv) scheduleLoad();
+    };
     window.addEventListener('focus', refreshOnReturn);
     document.addEventListener('visibilitychange', refreshOnReturn);
+    window.addEventListener('aras:message-deletion-updated', refreshAfterGlobalMessageDeletion);
     void loadActiveMessages();
     return () => {
       cancelled = true;
       window.clearTimeout(refreshTimer);
       window.removeEventListener('focus', refreshOnReturn);
       document.removeEventListener('visibilitychange', refreshOnReturn);
+      window.removeEventListener('aras:message-deletion-updated', refreshAfterGlobalMessageDeletion);
       void supabase.removeChannel(channel);
     };
   }, [activeConv, refreshUnreadMessages, user]);
@@ -1327,6 +1349,37 @@ export default function EspacePage() {
       const timeStr = time.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
       setLastMessages((prev) => ({ ...prev, [activeConv]: { content: data.content, time: timeStr } }));
     }
+  };
+
+  const beginMessagePress = (event: ReactPointerEvent, message: Message) => {
+    if (message.deleted_for_everyone_at) return;
+    const current = { message, x: event.clientX, y: event.clientY, timer: 0 };
+    current.timer = window.setTimeout(() => setMessageActionTarget(message), 550);
+    messagePressRef.current = current;
+  };
+
+  const endMessagePress = (event: ReactPointerEvent) => {
+    const current = messagePressRef.current;
+    if (!current) return;
+    window.clearTimeout(current.timer);
+    const movedX = event.clientX - current.x;
+    const movedY = event.clientY - current.y;
+    if (Math.abs(movedX) > 72 && Math.abs(movedY) < 55) setMessageActionTarget(current.message);
+    messagePressRef.current = null;
+  };
+
+  const deleteMessage = async (message: Message, scope: 'me' | 'everyone') => {
+    setMessageDeleteBusy(true);
+    const { data, error } = await supabase.rpc('delete_conversation_message', { p_message_id: message.id, p_scope: scope });
+    setMessageDeleteBusy(false);
+    if (error || !data?.ok) {
+      setInfoModal({ title: 'Suppression impossible', message: 'Le message n’a pas pu être supprimé. Réessaie.', confirmLabel: 'OK' });
+      return;
+    }
+    setMessages((current) => current.filter((item) => item.id !== message.id));
+    setMessageActionTarget(null);
+    void refreshUnreadMessages();
+    void refreshConversationList();
   };
 
   const toggleDiscoveryLike = async (profileId: string) => {
@@ -2653,7 +2706,13 @@ export default function EspacePage() {
                     <div className="min-h-0 min-w-0 flex-1 space-y-3 overflow-x-hidden overflow-y-auto rounded-xl bg-[#f8f9fd] p-3 sm:p-4">
                       {messages.map((m) => (
                         <div key={m.id} className={`flex ${m.sender_id === user.id ? 'justify-end' : 'justify-start'}`}>
-                          <div className={`min-w-0 max-w-[85%] break-words [overflow-wrap:anywhere] rounded-2xl px-3 py-2.5 text-sm sm:max-w-[75%] sm:px-4 ${m.sender_id === user.id ? 'bg-[#ec3b78] text-white' : 'bg-white text-[#241c18] shadow-sm'}`}>
+                          <div
+                            onPointerDown={(event) => beginMessagePress(event, m)}
+                            onPointerUp={endMessagePress}
+                            onPointerCancel={() => { if (messagePressRef.current) window.clearTimeout(messagePressRef.current.timer); messagePressRef.current = null; }}
+                            onContextMenu={(event) => { event.preventDefault(); setMessageActionTarget(m); }}
+                            className={`min-w-0 max-w-[85%] touch-pan-y break-words [overflow-wrap:anywhere] rounded-2xl px-3 py-2.5 text-sm sm:max-w-[75%] sm:px-4 ${m.sender_id === user.id ? 'bg-[#ec3b78] text-white' : 'bg-white text-[#241c18] shadow-sm'}`}
+                          >
                             <p className="whitespace-pre-wrap">{m.content}</p>
                             {m.sender_id === user.id && (
                               <div className="mt-1 flex items-center justify-end gap-1">
@@ -2672,6 +2731,19 @@ export default function EspacePage() {
                       ))}
                       {messages.length === 0 && <p className="py-8 text-center text-sm text-[#9a8b82]">Démarrez la conversation.</p>}
                     </div>
+                    {messageActionTarget && <div className="fixed inset-0 z-[110] flex items-end justify-center bg-black/45 p-3 backdrop-blur-sm sm:items-center" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !messageDeleteBusy) setMessageActionTarget(null); }}>
+                      <section role="dialog" aria-modal="true" aria-labelledby="message-delete-title" className="w-full max-w-md rounded-[26px] bg-white p-5 shadow-2xl dark:bg-[#24242b] sm:p-6">
+                        <div className="mx-auto mb-4 h-1.5 w-12 rounded-full bg-[#e7e8ee] sm:hidden" />
+                        <h2 id="message-delete-title" className="font-display text-xl text-[#241c18] dark:text-white">Supprimer ce message ?</h2>
+                        <p className="mt-2 line-clamp-3 break-words text-sm text-[#756960] dark:text-white/65">« {messageActionTarget.content} »</p>
+                        <p className="mt-2 text-xs leading-5 text-[#8d817b] dark:text-white/50">Une copie reste conservée dans l’archive sécurisée de l’administration. « Pour tout le monde » le retire des deux conversations.</p>
+                        <div className="mt-5 grid gap-2">
+                          <button type="button" disabled={messageDeleteBusy} onClick={() => void deleteMessage(messageActionTarget, 'me')} className="min-h-12 rounded-2xl border border-[#e7e8ee] px-4 text-sm font-bold text-[#493f3b] transition hover:bg-[#f8f9fd] disabled:opacity-50 dark:border-white/10 dark:text-white">Supprimer pour moi</button>
+                          <button type="button" disabled={messageDeleteBusy} onClick={() => void deleteMessage(messageActionTarget, 'everyone')} className="min-h-12 rounded-2xl bg-[#ec3b78] px-4 text-sm font-bold text-white transition hover:bg-[#c92e63] disabled:opacity-50">Supprimer pour tout le monde</button>
+                          <button type="button" disabled={messageDeleteBusy} onClick={() => setMessageActionTarget(null)} className="min-h-11 rounded-2xl px-4 text-sm font-semibold text-[#756960] disabled:opacity-50 dark:text-white/60">Annuler</button>
+                        </div>
+                      </section>
+                    </div>}
                     <form onSubmit={sendMessage} className="mt-3 flex min-w-0 shrink-0 gap-2">
                       <input value={newMessage} onChange={(e) => setNewMessage(e.target.value)} placeholder="Votre message..." className="min-w-0 flex-1 rounded-full border border-[#dfd2c6] bg-[#f8f9fd] px-3 py-3 text-base outline-none focus:border-[#ec3b78] sm:px-4 sm:text-sm" />
                       <button type="submit" className="flex h-12 w-12 items-center justify-center rounded-full bg-[#ec3b78] text-white transition hover:bg-[#c92e63]"><Send size={18} /></button>

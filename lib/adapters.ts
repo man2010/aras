@@ -70,6 +70,9 @@ export type MessageRow = {
   content: string;
   is_read: boolean | null;
   created_at: string;
+  deleted_for_sender?: boolean | null;
+  deleted_for_receiver?: boolean | null;
+  deleted_for_everyone_at?: string | null;
 };
 
 export type StoryRow = {
@@ -183,6 +186,9 @@ export function toMessage(row: MessageRow): Message {
     content: row.content,
     is_read: Boolean(row.is_read),
     created_at: row.created_at,
+    deleted_for_sender: Boolean(row.deleted_for_sender),
+    deleted_for_receiver: Boolean(row.deleted_for_receiver),
+    deleted_for_everyone_at: row.deleted_for_everyone_at ?? null,
   };
 }
 

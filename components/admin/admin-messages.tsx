@@ -1,11 +1,17 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { MessageSquare, Search, Filter, Eye, Trash2, Download } from 'lucide-react';
+import { MessageSquare, Search, Filter, Eye, Download, Archive } from 'lucide-react';
 import { AdminMessageComposer } from './admin-message-composer';
 
 interface AdminMessagesProps {
   messages: any[];
+  deletedMessages: any[];
+  deletedMessageCount: number;
+  deletedMessagePage: number;
+  deletedMessageTotalPages: number;
+  onDeletedMessagePageChange: (page: number) => void;
+  deletedMessageLoadError?: string;
   profiles: Record<string, any>;
   totalMessages: number;
   readMessages: number;
@@ -15,13 +21,12 @@ interface AdminMessagesProps {
   conversations: string[];
   onPageChange: (page: number) => void;
   onFiltersChange: (search: string, conversationId: string) => void;
-  onDeleteMessage: (messageId: string) => void;
   active?: boolean;
   loadError?: string;
   loaded?: boolean;
 }
 
-export function AdminMessages({ messages, profiles, totalMessages, readMessages, conversationCount, currentPage, totalPages, conversations, onPageChange, onFiltersChange, onDeleteMessage, active = true, loadError = '', loaded = true }: AdminMessagesProps) {
+export function AdminMessages({ messages, deletedMessages, deletedMessageCount, deletedMessagePage, deletedMessageTotalPages, onDeletedMessagePageChange, deletedMessageLoadError = '', profiles, totalMessages, readMessages, conversationCount, currentPage, totalPages, conversations, onPageChange, onFiltersChange, active = true, loadError = '', loaded = true }: AdminMessagesProps) {
   const [searchTerm, setSearchTerm] = useState('');
   const [filterConversation, setFilterConversation] = useState('');
 
@@ -152,12 +157,6 @@ export function AdminMessages({ messages, profiles, totalMessages, readMessages,
                         )}
                       </div>
                     </div>
-                    <button
-                      onClick={() => onDeleteMessage(message.id)}
-                      className="ml-4 rounded-full bg-[#fae4e2] p-2 text-[#c92e63] transition hover:bg-[#f5d5d5]"
-                    >
-                      <Trash2 size={14} />
-                    </button>
                   </div>
                 </div>
               );
@@ -182,6 +181,21 @@ export function AdminMessages({ messages, profiles, totalMessages, readMessages,
           </div>
         )}
       </div>
+
+      <section className="rounded-[26px] border border-[#f0dfe5] bg-white p-5 shadow-[0_8px_30px_rgba(83,46,32,.05)] sm:p-6">
+        <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3"><span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#fce8ef] text-[#c92e63]"><Archive size={18}/></span><div><h2 className="font-display text-xl">Messages supprimés</h2><p className="text-xs text-[#756960]">Archive administrative · {deletedMessageCount.toLocaleString('fr-FR')} action(s)</p></div></div>
+          {deletedMessageCount > 0 && <p className="text-xs text-[#756960]">Page {deletedMessagePage} sur {deletedMessageTotalPages}</p>}
+        </header>
+        {deletedMessageLoadError ? <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">Impossible de charger l’archive : {deletedMessageLoadError}</p> : deletedMessages.length === 0 ? <p className="rounded-2xl bg-[#f8f9fd] p-6 text-center text-sm text-[#756960]">Aucun message supprimé.</p> : <div className="space-y-3">
+          {deletedMessages.map((message) => <article key={message.id} className="rounded-2xl border border-[#f0e8e4] bg-[#fffdfd] p-4">
+            <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-sm font-extrabold text-[#332b29]">{message.sender_name || profiles[message.sender_id]?.full_name || 'Compte supprimé'}</p><p className="mt-0.5 text-xs text-[#8d817b]">Destinataire : {message.receiver_name || profiles[message.receiver_id]?.full_name || 'Compte supprimé'} · Conversation {String(message.match_id ?? '').slice(0, 8) || '—'}</p></div><span className={'rounded-full px-3 py-1 text-[10px] font-extrabold ' + (message.deletion_scope === 'everyone' ? 'bg-rose-50 text-rose-800' : 'bg-amber-50 text-amber-900')}>{message.deletion_scope === 'everyone' ? 'Supprimé pour tout le monde' : 'Supprimé pour une seule personne'}</span></div>
+            <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-6 text-[#493f3b]">{message.original_content}</p>
+            <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 border-t border-[#f0e8e4] pt-3 text-[11px] text-[#8d817b]"><span>Envoyé le {new Date(message.sent_at).toLocaleString('fr-FR')}</span><span>Supprimé le {new Date(message.deleted_at).toLocaleString('fr-FR')}</span><span>Action par {profiles[message.deleted_by]?.full_name || (message.deleted_by === message.sender_id ? message.sender_name : message.deleted_by === message.receiver_id ? message.receiver_name : null) || 'Compte supprimé'}</span></div>
+          </article>)}
+        </div>}
+        {deletedMessageCount > 0 && <div className="mt-4 flex justify-end gap-2"><button type="button" onClick={() => onDeletedMessagePageChange(Math.max(1, deletedMessagePage - 1))} disabled={deletedMessagePage === 1} className="rounded-full border border-[#dfd2c6] px-4 py-2 text-sm font-semibold text-[#756960] disabled:opacity-40">Précédent</button><button type="button" onClick={() => onDeletedMessagePageChange(Math.min(deletedMessageTotalPages, deletedMessagePage + 1))} disabled={deletedMessagePage >= deletedMessageTotalPages} className="rounded-full border border-[#dfd2c6] px-4 py-2 text-sm font-semibold text-[#756960] disabled:opacity-40">Suivant</button></div>}
+      </section>
     </div>
   );
 }

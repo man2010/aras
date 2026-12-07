@@ -78,6 +78,9 @@ export type Message = {
   content: string;
   is_read?: boolean;
   created_at: string;
+  deleted_for_sender?: boolean;
+  deleted_for_receiver?: boolean;
+  deleted_for_everyone_at?: string | null;
 };
 
 export type Story = {

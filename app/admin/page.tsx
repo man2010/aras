@@ -75,6 +75,10 @@ export default function AdminPage() {
   const [reportLoadError, setReportLoadError] = useState('');
   const [messageLoadError, setMessageLoadError] = useState('');
   const [messages, setMessages] = useState<any[]>([]);
+  const [deletedMessages, setDeletedMessages] = useState<any[]>([]);
+  const [deletedMessageCount, setDeletedMessageCount] = useState(0);
+  const [deletedMessagePage, setDeletedMessagePage] = useState(1);
+  const [deletedMessageLoadError, setDeletedMessageLoadError] = useState('');
   const [conversationProfiles, setConversationProfiles] = useState<Record<string, any>>({});
   const [messagePage, setMessagePage] = useState(1);
   const [messageCount, setMessageCount] = useState(0);
@@ -88,6 +92,7 @@ export default function AdminPage() {
     setMessageSearch(search);
     setMessageConversation(conversationId);
     setMessagePage(1);
+    setDeletedMessagePage(1);
   }, []);
   const [analytics, setAnalytics] = useState({
     dailySignups: [] as { date: string; count: number }[],
@@ -262,7 +267,7 @@ export default function AdminPage() {
 
   useEffect(() => {
     if (isAdmin && tabPreferenceReady && tab === 'messages') void loadMessages();
-  }, [isAdmin, tabPreferenceReady, tab, messagePage, messageSearch, messageConversation]);
+  }, [isAdmin, tabPreferenceReady, tab, messagePage, deletedMessagePage, messageSearch, messageConversation]);
 
   useEffect(() => {
     if (!isAdmin || !tabPreferenceReady) return;
@@ -364,20 +369,28 @@ export default function AdminPage() {
   const messagesPerPage = 50;
   const loadMessages = async () => {
     setMessageLoadError('');
-    let query = supabase.from('messages').select('*', { count: 'exact' }).order('created_at', { ascending: false });
-    let readQuery = supabase.from('messages').select('id', { count: 'exact', head: true }).eq('is_read', true);
+    setDeletedMessageLoadError('');
+    let query = supabase.from('messages').select('*', { count: 'exact' }).eq('deleted_for_sender', false).eq('deleted_for_receiver', false).is('deleted_for_everyone_at', null).order('created_at', { ascending: false });
+    let readQuery = supabase.from('messages').select('id', { count: 'exact', head: true }).eq('is_read', true).eq('deleted_for_sender', false).eq('deleted_for_receiver', false).is('deleted_for_everyone_at', null);
+    let deletedQuery = supabase.from('admin_deleted_messages').select('*', { count: 'exact' }).order('deleted_at', { ascending: false });
     if (messageSearch.trim()) query = query.ilike('content', `%${messageSearch.trim()}%`);
     if (messageSearch.trim()) readQuery = readQuery.ilike('content', `%${messageSearch.trim()}%`);
+    if (messageSearch.trim()) deletedQuery = deletedQuery.ilike('original_content', `%${messageSearch.trim()}%`);
     if (messageConversation) query = query.eq('match_id', messageConversation);
     if (messageConversation) readQuery = readQuery.eq('match_id', messageConversation);
-    const [{ data, count, error: queryError }, readResult, matchesResult] = await Promise.all([
+    if (messageConversation) deletedQuery = deletedQuery.eq('match_id', messageConversation);
+    const [{ data, count, error: queryError }, readResult, matchesResult, deletedResult] = await Promise.all([
       query.range((messagePage - 1) * messagesPerPage, messagePage * messagesPerPage - 1),
       readQuery,
       supabase.from('matches').select('id', { count: 'exact', head: true }).eq('is_match', true),
+      deletedQuery.range((deletedMessagePage - 1) * messagesPerPage, deletedMessagePage * messagesPerPage - 1),
     ]);
     const messageQueryError = queryError || readResult.error || matchesResult.error;
     if (messageQueryError) { setMessageLoadError(messageQueryError.message); return; }
+    if (deletedResult.error) setDeletedMessageLoadError(deletedResult.error.message);
     setMessages(data ?? []);
+    setDeletedMessages(deletedResult.data ?? []);
+    setDeletedMessageCount(deletedResult.count ?? 0);
     setMessagesLoaded(true);
     setMessageCount(count ?? 0);
     setReadMessageCount(readResult.count ?? 0);
@@ -387,7 +400,10 @@ export default function AdminPage() {
     setConversationIds((matchRows ?? []).map((row) => row.id));
     
     // Charger les profils des expéditeurs
-    const senderIds = data?.map((m: any) => m.sender_id) || [];
+    const senderIds = Array.from(new Set([
+      ...(data ?? []).map((m: any) => m.sender_id),
+      ...(deletedResult.data ?? []).flatMap((m: any) => [m.sender_id, m.receiver_id, m.deleted_by]),
+    ].filter(Boolean)));
     if (senderIds.length > 0) {
       const { data: profileData } = await supabase.from('profiles').select('*').in('id', senderIds);
       if (profileData) {
@@ -396,6 +412,10 @@ export default function AdminPage() {
           const profile = toProfile(p as ProfileRow);
           profileMap[p.id] = { ...profile, full_name: profile.display_name, avatar_urls: profile.avatar_urls?.length ? profile.avatar_urls : [profile.photo_url] };
         });
+        for (const deleted of deletedResult.data ?? []) {
+          if (deleted.sender_id && !profileMap[deleted.sender_id] && deleted.sender_name) profileMap[deleted.sender_id] = { full_name: deleted.sender_name };
+          if (deleted.receiver_id && !profileMap[deleted.receiver_id] && deleted.receiver_name) profileMap[deleted.receiver_id] = { full_name: deleted.receiver_name };
+        }
         setConversationProfiles(profileMap);
       }
     }
@@ -597,6 +617,12 @@ export default function AdminPage() {
       <div hidden={tab !== 'messages'}>
         <AdminMessages
           messages={messages}
+          deletedMessages={deletedMessages}
+          deletedMessageCount={deletedMessageCount}
+          deletedMessagePage={deletedMessagePage}
+          deletedMessageTotalPages={Math.max(1, Math.ceil(deletedMessageCount / messagesPerPage))}
+          onDeletedMessagePageChange={setDeletedMessagePage}
+          deletedMessageLoadError={deletedMessageLoadError}
           profiles={conversationProfiles}
           totalMessages={messageCount}
           readMessages={readMessageCount}
@@ -609,10 +635,6 @@ export default function AdminPage() {
           active={tab === 'messages'}
           loadError={messageLoadError}
           loaded={messagesLoaded}
-          onDeleteMessage={(id) => {
-            if (!confirm('Supprimer ce message ?')) return;
-            supabase.from('messages').delete().eq('id', id).then(() => loadMessages());
-          }}
         />
       </div>
 
