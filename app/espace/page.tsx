@@ -1352,7 +1352,7 @@ export default function EspacePage() {
   };
 
   const beginMessagePress = (event: ReactPointerEvent, message: Message) => {
-    if (message.deleted_for_everyone_at || !user || message.sender_id !== user.id && message.receiver_id !== user.id) return;
+    if (message.deleted_for_everyone_at || !user || (message.sender_id !== user.id && message.receiver_id !== user.id)) return;
     const current = { message, x: event.clientX, y: event.clientY, timer: 0 };
     current.timer = window.setTimeout(() => setMessageActionTarget(message), 550);
     messagePressRef.current = current;
@@ -2735,15 +2735,15 @@ export default function EspacePage() {
                       ))}
                       {messages.length === 0 && <p className="py-8 text-center text-sm text-[#9a8b82]">Démarrez la conversation.</p>}
                     </div>
-                    {messageActionTarget && <div className="fixed inset-0 z-[110] flex items-end justify-center bg-black/45 p-3 backdrop-blur-sm sm:items-center" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !messageDeleteBusy) setMessageActionTarget(null); }}>
-                      <section role="dialog" aria-modal="true" aria-labelledby="message-delete-title" className="w-full max-w-md rounded-[26px] bg-white p-5 shadow-2xl dark:bg-[#24242b] sm:p-6">
-                        <div className="mx-auto mb-4 h-1.5 w-12 rounded-full bg-[#e7e8ee] sm:hidden" />
-                        <h2 id="message-delete-title" className="font-display text-xl text-[#241c18] dark:text-white">Supprimer ce message ?</h2>
-                        <p className="mt-2 line-clamp-3 break-words text-sm text-[#756960] dark:text-white/65">« {messageActionTarget.content} »</p>
-                        <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-3">
-                          <button type="button" disabled={messageDeleteBusy} onClick={() => void deleteMessage(messageActionTarget, 'me')} className="min-h-11 rounded-xl border border-[#e7e8ee] px-2 text-xs font-bold leading-tight text-[#493f3b] transition hover:bg-[#f8f9fd] disabled:opacity-50 sm:min-h-12 sm:rounded-2xl sm:px-4 sm:text-sm dark:border-white/10 dark:text-white">Pour moi</button>
-                          {messageActionTarget.sender_id === user.id && <button type="button" disabled={messageDeleteBusy} onClick={() => void deleteMessage(messageActionTarget, 'everyone')} className="min-h-11 rounded-xl bg-[#ec3b78] px-2 text-xs font-bold leading-tight text-white transition hover:bg-[#c92e63] disabled:opacity-50 sm:min-h-12 sm:rounded-2xl sm:px-4 sm:text-sm">Pour tout le monde</button>}
-                          <button type="button" disabled={messageDeleteBusy} onClick={() => setMessageActionTarget(null)} className="min-h-11 rounded-xl px-2 text-xs font-semibold text-[#756960] disabled:opacity-50 sm:rounded-2xl sm:px-4 sm:text-sm dark:text-white/60">Annuler</button>
+                    {messageActionTarget && <div className="fixed inset-0 z-[110] flex items-end justify-center px-3 pb-[max(.75rem,env(safe-area-inset-bottom))] pt-3 sm:items-center sm:p-5" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !messageDeleteBusy) setMessageActionTarget(null); }}>
+                      <section role="dialog" aria-modal="true" aria-labelledby="message-delete-title" className="w-full max-w-md rounded-[24px] border border-[#ececf1] bg-white p-4 shadow-[0_12px_36px_rgba(30,25,40,.18)] dark:border-white/10 dark:bg-[#24242b] sm:rounded-[26px] sm:p-6">
+                        <div className="mx-auto mb-3 h-1.5 w-12 rounded-full bg-[#e7e8ee] sm:hidden" />
+                        <h2 id="message-delete-title" className="font-display text-lg text-[#241c18] dark:text-white sm:text-xl">Supprimer ce message ?</h2>
+                        <p className="mt-2 line-clamp-2 break-words text-sm text-[#756960] dark:text-white/65">« {messageActionTarget.content} »</p>
+                        <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:justify-end">
+                          <button type="button" disabled={messageDeleteBusy} onClick={() => void deleteMessage(messageActionTarget, 'me')} className="min-h-11 w-full rounded-xl border border-[#e7e8ee] px-3 text-sm font-bold text-[#493f3b] transition hover:bg-[#f8f9fd] disabled:opacity-50 sm:w-auto sm:min-w-28 sm:rounded-full dark:border-white/10 dark:text-white">Pour moi</button>
+                          {messageActionTarget.sender_id === user.id && <button type="button" disabled={messageDeleteBusy} onClick={() => void deleteMessage(messageActionTarget, 'everyone')} className="min-h-11 w-full rounded-xl bg-[#ec3b78] px-3 text-sm font-bold text-white transition hover:bg-[#c92e63] disabled:opacity-50 sm:w-auto sm:min-w-40 sm:rounded-full">Pour tout le monde</button>}
+                          <button type="button" disabled={messageDeleteBusy} onClick={() => setMessageActionTarget(null)} className="min-h-11 w-full rounded-xl px-3 text-sm font-semibold text-[#756960] disabled:opacity-50 sm:w-auto sm:min-w-24 sm:rounded-full dark:text-white/60">Annuler</button>
                         </div>
                       </section>
                     </div>}
