@@ -1377,7 +1377,12 @@ export default function EspacePage() {
     const { data, error } = await supabase.rpc('delete_conversation_message', { p_message_id: message.id, p_scope: scope });
     setMessageDeleteBusy(false);
     if (error || !data?.ok) {
-      setInfoModal({ title: 'Suppression impossible', message: 'Le message n’a pas pu être supprimé. Réessaie.', confirmLabel: 'OK' });
+      setMessageActionTarget(null);
+      console.error('[messages] Échec de suppression :', error ?? data);
+      const reason = error?.code === 'PGRST202'
+        ? 'La fonction de suppression n’est pas encore installée dans la base. Applique les migrations Supabase puis réessaie.'
+        : error?.message || data?.error || 'Réessaie dans un instant.';
+      setInfoModal({ title: 'Suppression impossible', message: reason, confirmLabel: 'OK' });
       return;
     }
     setMessages((current) => current.filter((item) => item.id !== message.id));
@@ -2741,9 +2746,9 @@ export default function EspacePage() {
                         <h2 id="message-delete-title" className="font-display text-lg text-[#241c18] dark:text-white sm:text-xl">Supprimer ce message ?</h2>
                         <p className="mt-2 line-clamp-2 break-words text-sm text-[#756960] dark:text-white/65">« {messageActionTarget.content} »</p>
                         <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:justify-end">
-                          <button type="button" disabled={messageDeleteBusy} onClick={() => void deleteMessage(messageActionTarget, 'me')} className="min-h-11 w-full rounded-xl border border-[#e7e8ee] px-3 text-sm font-bold text-[#493f3b] transition hover:bg-[#f8f9fd] disabled:opacity-50 sm:w-auto sm:min-w-28 sm:rounded-full dark:border-white/10 dark:text-white">Pour moi</button>
-                          {messageActionTarget.sender_id === user.id && <button type="button" disabled={messageDeleteBusy} onClick={() => void deleteMessage(messageActionTarget, 'everyone')} className="min-h-11 w-full rounded-xl bg-[#ec3b78] px-3 text-sm font-bold text-white transition hover:bg-[#c92e63] disabled:opacity-50 sm:w-auto sm:min-w-40 sm:rounded-full">Pour tout le monde</button>}
-                          <button type="button" disabled={messageDeleteBusy} onClick={() => setMessageActionTarget(null)} className="min-h-11 w-full rounded-xl px-3 text-sm font-semibold text-[#756960] disabled:opacity-50 sm:w-auto sm:min-w-24 sm:rounded-full dark:text-white/60">Annuler</button>
+                          <button type="button" disabled={messageDeleteBusy} onClick={() => void deleteMessage(messageActionTarget, 'me')} className="min-h-[54px] w-full rounded-full bg-[#ec3b78] px-5 text-base font-extrabold text-white shadow-[0_8px_20px_rgba(236,59,120,.2)] transition hover:bg-[#c92e63] disabled:opacity-50 sm:w-auto sm:min-w-36">Supprimer pour moi</button>
+                          {messageActionTarget.sender_id === user.id && <button type="button" disabled={messageDeleteBusy} onClick={() => void deleteMessage(messageActionTarget, 'everyone')} className="min-h-[54px] w-full rounded-full bg-[#ec3b78] px-5 text-base font-extrabold text-white shadow-[0_8px_20px_rgba(236,59,120,.2)] transition hover:bg-[#c92e63] disabled:opacity-50 sm:w-auto">Supprimer pour tout le monde</button>}
+                          <button type="button" disabled={messageDeleteBusy} onClick={() => setMessageActionTarget(null)} className="min-h-11 w-full rounded-full px-3 text-sm font-semibold text-[#756960] disabled:opacity-50 sm:w-auto sm:min-w-24 dark:text-white/60">Annuler</button>
                         </div>
                       </section>
                     </div>}

@@ -23,6 +23,9 @@ CREATE TABLE IF NOT EXISTS public.admin_deleted_messages (
   deleted_at timestamptz NOT NULL DEFAULT now()
 );
 
+-- The archive is deliberately writable only by the trusted RPC owner.
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.admin_deleted_messages TO postgres;
+
 CREATE INDEX IF NOT EXISTS admin_deleted_messages_deleted_at_idx
   ON public.admin_deleted_messages (deleted_at DESC);
 
@@ -111,10 +114,8 @@ BEGIN
     END IF;
   ELSE
     UPDATE public.messages
-    SET content = '', deleted_for_everyone_at = now(), deleted_by = actor_id
+    SET content = 'Message supprimé', deleted_for_everyone_at = now(), deleted_by = actor_id
     WHERE id = target.id;
-    UPDATE public.matches SET last_message = 'Message supprimé', updated_at = now()
-      WHERE id = target.match_id;
   END IF;
 
   INSERT INTO public.admin_deleted_messages (
@@ -131,6 +132,7 @@ $$;
 
 REVOKE ALL ON FUNCTION public.delete_conversation_message(uuid, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.delete_conversation_message(uuid, text) TO authenticated;
+ALTER FUNCTION public.delete_conversation_message(uuid, text) OWNER TO postgres;
 
 DO $$
 BEGIN
