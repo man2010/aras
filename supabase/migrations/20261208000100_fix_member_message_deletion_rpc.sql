@@ -3,6 +3,51 @@
 -- archive the original content and set the per-member visibility flags.
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.admin_deleted_messages TO postgres;
 
+-- Older installs may still have a permissive SELECT policy that exposes
+-- locally hidden messages. A restrictive policy enforces the per-member flags
+-- even when another legacy policy also grants SELECT.
+UPDATE public.messages
+SET content = 'Message supprimé'
+WHERE deleted_for_everyone_at IS NOT NULL AND content = '';
+
+DROP POLICY IF EXISTS "Members can view own messages" ON public.messages;
+CREATE POLICY "Members can view own messages"
+ON public.messages FOR SELECT TO authenticated
+USING (
+  auth.uid() IN (sender_id, receiver_id)
+  AND (
+    (deleted_for_everyone_at IS NOT NULL AND content = 'Message supprimé')
+    OR (
+      deleted_for_everyone_at IS NULL
+      AND NOT (auth.uid() = sender_id AND deleted_for_sender)
+      AND NOT (auth.uid() = receiver_id AND deleted_for_receiver)
+    )
+  )
+  AND NOT public.is_admin_user(sender_id)
+  AND NOT public.is_admin_user(receiver_id)
+  AND EXISTS (SELECT 1 FROM public.matches m WHERE m.id = match_id AND sender_id IN (m.user_1_id, m.user_2_id) AND receiver_id IN (m.user_1_id, m.user_2_id))
+  AND NOT EXISTS (
+    SELECT 1 FROM public.blocks b
+    WHERE (b.blocker_id = sender_id AND b.blocked_id = receiver_id)
+       OR (b.blocker_id = receiver_id AND b.blocked_id = sender_id)
+  )
+);
+
+DROP POLICY IF EXISTS "Enforce member message deletion visibility" ON public.messages;
+CREATE POLICY "Enforce member message deletion visibility"
+  ON public.messages AS RESTRICTIVE FOR SELECT TO authenticated
+  USING (
+    public.is_admin()
+    OR (
+      (deleted_for_everyone_at IS NOT NULL AND content = 'Message supprimé')
+      OR (
+        deleted_for_everyone_at IS NULL
+        AND NOT (auth.uid() = sender_id AND deleted_for_sender)
+        AND NOT (auth.uid() = receiver_id AND deleted_for_receiver)
+      )
+    )
+  );
+
 CREATE OR REPLACE FUNCTION public.delete_conversation_message(p_message_id uuid, p_scope text)
 RETURNS jsonb
 LANGUAGE plpgsql

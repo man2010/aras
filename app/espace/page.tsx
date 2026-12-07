@@ -1385,7 +1385,11 @@ export default function EspacePage() {
       setInfoModal({ title: 'Suppression impossible', message: reason, confirmLabel: 'OK' });
       return;
     }
-    setMessages((current) => current.filter((item) => item.id !== message.id));
+    setMessages((current) => scope === 'me'
+      ? current.filter((item) => item.id !== message.id)
+      : current.map((item) => item.id === message.id
+        ? { ...item, content: 'Message supprimé', deleted_for_everyone_at: new Date().toISOString() }
+        : item));
     setMessageActionTarget(null);
     void refreshUnreadMessages();
     void refreshConversationList();
@@ -2714,8 +2718,13 @@ export default function EspacePage() {
                     </div>
                     <div className="min-h-0 min-w-0 flex-1 space-y-3 overflow-x-hidden overflow-y-auto rounded-xl bg-[#f8f9fd] p-3 sm:p-4">
                       {messages.map((m) => (
-                        <div key={m.id} className={`flex ${m.sender_id === user.id ? 'justify-end' : 'justify-start'}`}>
-                          <div
+                        <div key={m.id} className={`flex ${m.deleted_for_everyone_at ? 'justify-center' : m.sender_id === user.id ? 'justify-end' : 'justify-start'}`}>
+                          {m.deleted_for_everyone_at ? (
+                            <div className="inline-flex max-w-[90%] items-center gap-2 rounded-full border border-[#e7e8ee] bg-white px-4 py-2 text-xs text-[#756960] shadow-sm dark:border-white/10 dark:bg-white/5 dark:text-white/65">
+                              <Ban size={14} aria-hidden="true" />
+                              <span>Ce message a été supprimé</span>
+                            </div>
+                          ) : <div
                             onPointerDown={(event) => beginMessagePress(event, m)}
                             onPointerUp={endMessagePress}
                             onPointerCancel={() => { if (messagePressRef.current) window.clearTimeout(messagePressRef.current.timer); messagePressRef.current = null; }}
@@ -2735,7 +2744,7 @@ export default function EspacePage() {
                                 )}
                               </div>
                             )}
-                          </div>
+                          </div>}
                         </div>
                       ))}
                       {messages.length === 0 && <p className="py-8 text-center text-sm text-[#9a8b82]">Démarrez la conversation.</p>}

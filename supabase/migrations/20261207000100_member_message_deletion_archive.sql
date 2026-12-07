@@ -43,9 +43,14 @@ CREATE POLICY "Members can view own messages"
 ON public.messages FOR SELECT TO authenticated
 USING (
   auth.uid() IN (sender_id, receiver_id)
-  AND deleted_for_everyone_at IS NULL
-  AND NOT (auth.uid() = sender_id AND deleted_for_sender)
-  AND NOT (auth.uid() = receiver_id AND deleted_for_receiver)
+  AND (
+    (deleted_for_everyone_at IS NOT NULL AND content = 'Message supprimé')
+    OR (
+      deleted_for_everyone_at IS NULL
+      AND NOT (auth.uid() = sender_id AND deleted_for_sender)
+      AND NOT (auth.uid() = receiver_id AND deleted_for_receiver)
+    )
+  )
   AND NOT public.is_admin_user(sender_id)
   AND NOT public.is_admin_user(receiver_id)
   AND EXISTS (SELECT 1 FROM public.matches m WHERE m.id = match_id AND sender_id IN (m.user_1_id, m.user_2_id) AND receiver_id IN (m.user_1_id, m.user_2_id))
@@ -55,6 +60,23 @@ USING (
        OR (b.blocker_id = receiver_id AND b.blocked_id = sender_id)
   )
 );
+
+-- Restrictive policies are ANDed with every permissive SELECT policy, so a
+-- stale permissive policy cannot reveal a message hidden only for this member.
+DROP POLICY IF EXISTS "Enforce member message deletion visibility" ON public.messages;
+CREATE POLICY "Enforce member message deletion visibility"
+  ON public.messages AS RESTRICTIVE FOR SELECT TO authenticated
+  USING (
+    public.is_admin()
+    OR (
+      (deleted_for_everyone_at IS NOT NULL AND content = 'Message supprimé')
+      OR (
+        deleted_for_everyone_at IS NULL
+        AND NOT (auth.uid() = sender_id AND deleted_for_sender)
+        AND NOT (auth.uid() = receiver_id AND deleted_for_receiver)
+      )
+    )
+  );
 
 -- The client still marks messages as read directly, but all other updates and
 -- every hard delete go through the permission-checked RPC below.
