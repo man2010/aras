@@ -92,6 +92,12 @@ BEGIN
     RETURN jsonb_build_object('ok', true, 'already_deleted', true);
   END IF;
 
+  -- Only the sender may retract a message for both participants. The receiver
+  -- may hide it locally with the 'me' scope.
+  IF scope_value = 'everyone' AND actor_id <> target.sender_id THEN
+    RAISE EXCEPTION 'Seul l’expéditeur peut supprimer ce message pour tout le monde.' USING ERRCODE = '42501';
+  END IF;
+
   SELECT full_name INTO sender_label FROM public.profiles WHERE id = target.sender_id;
   SELECT full_name INTO receiver_label FROM public.profiles WHERE id = target.receiver_id;
 

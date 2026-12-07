@@ -1352,7 +1352,7 @@ export default function EspacePage() {
   };
 
   const beginMessagePress = (event: ReactPointerEvent, message: Message) => {
-    if (message.deleted_for_everyone_at) return;
+    if (message.deleted_for_everyone_at || !user || message.sender_id !== user.id && message.receiver_id !== user.id) return;
     const current = { message, x: event.clientX, y: event.clientY, timer: 0 };
     current.timer = window.setTimeout(() => setMessageActionTarget(message), 550);
     messagePressRef.current = current;
@@ -1369,6 +1369,10 @@ export default function EspacePage() {
   };
 
   const deleteMessage = async (message: Message, scope: 'me' | 'everyone') => {
+    if (scope === 'everyone' && message.sender_id !== user?.id) {
+      setInfoModal({ title: 'Action impossible', message: 'Tu peux supprimer pour tout le monde uniquement un message que tu as envoyé.', confirmLabel: 'OK' });
+      return;
+    }
     setMessageDeleteBusy(true);
     const { data, error } = await supabase.rpc('delete_conversation_message', { p_message_id: message.id, p_scope: scope });
     setMessageDeleteBusy(false);
@@ -2710,7 +2714,7 @@ export default function EspacePage() {
                             onPointerDown={(event) => beginMessagePress(event, m)}
                             onPointerUp={endMessagePress}
                             onPointerCancel={() => { if (messagePressRef.current) window.clearTimeout(messagePressRef.current.timer); messagePressRef.current = null; }}
-                            onContextMenu={(event) => { event.preventDefault(); setMessageActionTarget(m); }}
+                            onContextMenu={(event) => { event.preventDefault(); if (m.sender_id === user.id) setMessageActionTarget(m); }}
                             className={`min-w-0 max-w-[85%] touch-pan-y break-words [overflow-wrap:anywhere] rounded-2xl px-3 py-2.5 text-sm sm:max-w-[75%] sm:px-4 ${m.sender_id === user.id ? 'bg-[#ec3b78] text-white' : 'bg-white text-[#241c18] shadow-sm'}`}
                           >
                             <p className="whitespace-pre-wrap">{m.content}</p>
@@ -2736,11 +2740,10 @@ export default function EspacePage() {
                         <div className="mx-auto mb-4 h-1.5 w-12 rounded-full bg-[#e7e8ee] sm:hidden" />
                         <h2 id="message-delete-title" className="font-display text-xl text-[#241c18] dark:text-white">Supprimer ce message ?</h2>
                         <p className="mt-2 line-clamp-3 break-words text-sm text-[#756960] dark:text-white/65">« {messageActionTarget.content} »</p>
-                        <p className="mt-2 text-xs leading-5 text-[#8d817b] dark:text-white/50">Une copie reste conservée dans l’archive sécurisée de l’administration. « Pour tout le monde » le retire des deux conversations.</p>
-                        <div className="mt-5 grid gap-2">
-                          <button type="button" disabled={messageDeleteBusy} onClick={() => void deleteMessage(messageActionTarget, 'me')} className="min-h-12 rounded-2xl border border-[#e7e8ee] px-4 text-sm font-bold text-[#493f3b] transition hover:bg-[#f8f9fd] disabled:opacity-50 dark:border-white/10 dark:text-white">Supprimer pour moi</button>
-                          <button type="button" disabled={messageDeleteBusy} onClick={() => void deleteMessage(messageActionTarget, 'everyone')} className="min-h-12 rounded-2xl bg-[#ec3b78] px-4 text-sm font-bold text-white transition hover:bg-[#c92e63] disabled:opacity-50">Supprimer pour tout le monde</button>
-                          <button type="button" disabled={messageDeleteBusy} onClick={() => setMessageActionTarget(null)} className="min-h-11 rounded-2xl px-4 text-sm font-semibold text-[#756960] disabled:opacity-50 dark:text-white/60">Annuler</button>
+                        <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                          <button type="button" disabled={messageDeleteBusy} onClick={() => void deleteMessage(messageActionTarget, 'me')} className="min-h-11 rounded-xl border border-[#e7e8ee] px-2 text-xs font-bold leading-tight text-[#493f3b] transition hover:bg-[#f8f9fd] disabled:opacity-50 sm:min-h-12 sm:rounded-2xl sm:px-4 sm:text-sm dark:border-white/10 dark:text-white">Pour moi</button>
+                          {messageActionTarget.sender_id === user.id && <button type="button" disabled={messageDeleteBusy} onClick={() => void deleteMessage(messageActionTarget, 'everyone')} className="min-h-11 rounded-xl bg-[#ec3b78] px-2 text-xs font-bold leading-tight text-white transition hover:bg-[#c92e63] disabled:opacity-50 sm:min-h-12 sm:rounded-2xl sm:px-4 sm:text-sm">Pour tout le monde</button>}
+                          <button type="button" disabled={messageDeleteBusy} onClick={() => setMessageActionTarget(null)} className="min-h-11 rounded-xl px-2 text-xs font-semibold text-[#756960] disabled:opacity-50 sm:rounded-2xl sm:px-4 sm:text-sm dark:text-white/60">Annuler</button>
                         </div>
                       </section>
                     </div>}
