@@ -699,7 +699,7 @@ export default function EspacePage() {
   const [messageActionTarget, setMessageActionTarget] = useState<Message | null>(null);
   const [messageDeleteBusy, setMessageDeleteBusy] = useState(false);
   const messagePressRef = useRef<{ message: Message; x: number; y: number; timer: number } | null>(null);
-  const conversationPressRef = useRef<{ conversation: Conversation; timer: number } | null>(null);
+  const conversationPressRef = useRef<{ conversation: Conversation; x: number; y: number; timer: number } | null>(null);
   const conversationLongPressTriggeredRef = useRef(false);
 
   const setTab = useCallback((nextTab: Tab) => {
@@ -1379,24 +1379,47 @@ export default function EspacePage() {
 
   const beginMessagePress = (event: ReactPointerEvent, message: Message) => {
     if (message.deleted_for_everyone_at || !user || (message.sender_id !== user.id && message.receiver_id !== user.id)) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
     const current = { message, x: event.clientX, y: event.clientY, timer: 0 };
     current.timer = window.setTimeout(() => setMessageActionTarget(message), 550);
     messagePressRef.current = current;
   };
 
+  const moveMessagePress = (event: ReactPointerEvent) => {
+    const current = messagePressRef.current;
+    if (current && (Math.abs(event.clientX - current.x) > 14 || Math.abs(event.clientY - current.y) > 14)) {
+      window.clearTimeout(current.timer);
+    }
+  };
+
   const beginConversationPress = (event: ReactPointerEvent, conversation: Conversation) => {
     if (event.pointerType === 'mouse' && event.button !== 0) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
     conversationLongPressTriggeredRef.current = false;
     const timer = window.setTimeout(() => {
       conversationLongPressTriggeredRef.current = true;
       setConversationToDelete(conversation);
     }, 600);
-    conversationPressRef.current = { conversation, timer };
+    conversationPressRef.current = { conversation, x: event.clientX, y: event.clientY, timer };
   };
 
-  const endConversationPress = () => {
-    if (!conversationPressRef.current) return;
-    window.clearTimeout(conversationPressRef.current.timer);
+  const moveConversationPress = (event: ReactPointerEvent) => {
+    const current = conversationPressRef.current;
+    if (current && (Math.abs(event.clientX - current.x) > 14 || Math.abs(event.clientY - current.y) > 14)) {
+      window.clearTimeout(current.timer);
+    }
+  };
+
+  const endConversationPress = (event: ReactPointerEvent) => {
+    const current = conversationPressRef.current;
+    if (!current) return;
+    window.clearTimeout(current.timer);
+    const movedX = event.clientX - current.x;
+    const movedY = event.clientY - current.y;
+    if (Math.abs(movedX) > 68 && Math.abs(movedY) < 55) {
+      conversationLongPressTriggeredRef.current = true;
+      setConversationToDelete(current.conversation);
+    }
     conversationPressRef.current = null;
   };
 
@@ -2726,8 +2749,8 @@ export default function EspacePage() {
                         <button 
                           key={c.id} 
                           onPointerDown={(event) => beginConversationPress(event, c)}
+                          onPointerMove={moveConversationPress}
                           onPointerUp={endConversationPress}
-                          onPointerLeave={endConversationPress}
                           onPointerCancel={endConversationPress}
                           onContextMenu={(event) => { event.preventDefault(); conversationLongPressTriggeredRef.current = true; setConversationToDelete(c); }}
                           onClick={() => {
@@ -2824,6 +2847,7 @@ export default function EspacePage() {
                             </div>
                           ) : <div
                             onPointerDown={(event) => beginMessagePress(event, m)}
+                            onPointerMove={moveMessagePress}
                             onPointerUp={endMessagePress}
                             onPointerCancel={() => { if (messagePressRef.current) window.clearTimeout(messagePressRef.current.timer); messagePressRef.current = null; }}
                             onContextMenu={(event) => { event.preventDefault(); if (m.sender_id === user.id) setMessageActionTarget(m); }}
