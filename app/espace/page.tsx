@@ -490,17 +490,32 @@ export default function EspacePage() {
     const { data: rows, error } = await supabase.from('matches').select('*').or(`user_1_id.eq.${user.id},user_2_id.eq.${user.id}`).order('updated_at', { ascending: false });
     if (error || !rows) return;
     const nextConversations = uniqueConversations(rows as MatchRow[], user.id);
-    setConversations(nextConversations);
-    const partnerIds = nextConversations.map((conversation) => conversation.user_a === user.id ? conversation.user_b : conversation.user_a);
-    if (!partnerIds.length) {
+    if (!nextConversations.length) {
+      setConversations([]);
       setConversationProfiles({});
       setLastMessages({});
       return;
     }
-    const [{ data: partnerProfiles }, { data: latestMessages }] = await Promise.all([
-      supabase.from('profiles_visible').select('*').in('id', partnerIds),
+    const [{ data: latestMessages }, { data: hiddenConversations }] = await Promise.all([
       supabase.rpc('get_latest_match_messages', { target_match_ids: nextConversations.map((conversation) => conversation.id) }),
+      supabase.from('member_hidden_conversations').select('match_id,hidden_at').eq('user_id', user.id),
     ]);
+    const latestByConversation = new Map<string, { content: string; created_at: string }>();
+    for (const message of latestMessages ?? []) {
+      if (!latestByConversation.has(message.match_id)) latestByConversation.set(message.match_id, message);
+    }
+    const hiddenAtByConversation = new Map((hiddenConversations ?? []).map((row: { match_id: string; hidden_at: string }) => [row.match_id, new Date(row.hidden_at).getTime()]));
+    const visibleConversations = nextConversations.filter((conversation) => {
+      const hiddenAt = hiddenAtByConversation.get(conversation.id);
+      if (!hiddenAt) return true;
+      const latestMessage = latestByConversation.get(conversation.id);
+      return Boolean(latestMessage && new Date(latestMessage.created_at).getTime() > hiddenAt);
+    });
+    setConversations(visibleConversations);
+    const partnerIds = visibleConversations.map((conversation) => conversation.user_a === user.id ? conversation.user_b : conversation.user_a);
+    const { data: partnerProfiles } = partnerIds.length
+      ? await supabase.from('profiles_visible').select('*').in('id', partnerIds)
+      : { data: [] };
     const profileMap: Record<string, Profile> = {};
     (partnerProfiles ?? []).map((row) => toProfile(row as ProfileRow)).forEach((partner) => {
       profileMap[partner.id] = partner;
@@ -509,23 +524,16 @@ export default function EspacePage() {
     setConversationProfiles(profileMap);
     if (latestMessages) {
       const nextLastMessages: Record<string, { content: string; time: string }> = {};
-      for (const message of latestMessages) {
+      for (const message of latestMessages ?? []) {
         if (nextLastMessages[message.match_id]) continue;
+        if (!visibleConversations.some((conversation) => conversation.id === message.match_id)) continue;
         nextLastMessages[message.match_id] = {
           content: message.content,
           time: new Date(message.created_at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
         };
       }
-      for (const conversation of nextConversations) {
-        if (conversation.last_message === 'Message supprimé') {
-          nextLastMessages[conversation.id] = {
-            content: 'Message supprimé',
-            time: new Date(conversation.updated_at || conversation.created_at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
-          };
-        }
-      }
       setLastMessages(nextLastMessages);
-    }
+    } else setLastMessages({});
   }, [user]);
 
   useEffect(() => {
@@ -589,6 +597,7 @@ export default function EspacePage() {
           ? { ...conversation, last_message: message.content, updated_at: message.created_at }
           : conversation).sort((first, second) => new Date(second.updated_at || second.created_at).getTime() - new Date(first.updated_at || first.created_at).getTime()));
       }
+      void refreshConversationList();
       window.clearTimeout(refreshTimer);
       refreshTimer = window.setTimeout(() => void refreshUnreadMessages(), 120);
     };
@@ -685,9 +694,13 @@ export default function EspacePage() {
   const [blockedConversationIds, setBlockedConversationIds] = useState<Set<string>>(new Set());
   const [blockedProfilesLoading, setBlockedProfilesLoading] = useState(false);
   const [chatActionsOpen, setChatActionsOpen] = useState(false);
+  const [conversationToDelete, setConversationToDelete] = useState<Conversation | null>(null);
+  const [conversationDeleteBusy, setConversationDeleteBusy] = useState(false);
   const [messageActionTarget, setMessageActionTarget] = useState<Message | null>(null);
   const [messageDeleteBusy, setMessageDeleteBusy] = useState(false);
   const messagePressRef = useRef<{ message: Message; x: number; y: number; timer: number } | null>(null);
+  const conversationPressRef = useRef<{ conversation: Conversation; timer: number } | null>(null);
+  const conversationLongPressTriggeredRef = useRef(false);
 
   const setTab = useCallback((nextTab: Tab) => {
     if (nextTab === tab) return;
@@ -1054,7 +1067,6 @@ export default function EspacePage() {
       if (cancelled) return;
       if (convs) {
         const mappedConversations = uniqueConversations(convs as MatchRow[], user.id);
-        setConversations(mappedConversations);
         const partnerIds = mappedConversations.map((c) => c.user_a === user.id ? c.user_b : c.user_a);
         const { data: partnerProfiles } = await supabase.from('profiles_visible').select('*').in('id', partnerIds);
         if (cancelled) return;
@@ -1068,16 +1080,30 @@ export default function EspacePage() {
         }
         // Charger le dernier message pour chaque conversation
         const lastMsgs: Record<string, { content: string; time: string }> = {};
+        let latestByConversation = new Map<string, { content: string; created_at: string }>();
+        let hiddenAtByConversation = new Map<string, number>();
         if (mappedConversations.length) {
-          const { data: lastMessageRows } = await supabase.rpc('get_latest_match_messages', { target_match_ids: mappedConversations.map((conversation) => conversation.id) });
+          const [{ data: lastMessageRows }, { data: hiddenRows }] = await Promise.all([
+            supabase.rpc('get_latest_match_messages', { target_match_ids: mappedConversations.map((conversation) => conversation.id) }),
+            supabase.from('member_hidden_conversations').select('match_id,hidden_at').eq('user_id', user.id),
+          ]);
           if (cancelled) return;
+          latestByConversation = new Map((lastMessageRows ?? []).map((row: { match_id: string; content: string; created_at: string }) => [row.match_id, row]));
+          hiddenAtByConversation = new Map((hiddenRows ?? []).map((row: { match_id: string; hidden_at: string }) => [row.match_id, new Date(row.hidden_at).getTime()]));
           for (const lastMsg of lastMessageRows ?? []) {
             if (lastMsgs[lastMsg.match_id]) continue;
             const timeStr = new Date(lastMsg.created_at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
             lastMsgs[lastMsg.match_id] = { content: lastMsg.content, time: timeStr };
           }
         }
-        setLastMessages(lastMsgs);
+        const visibleConversations = mappedConversations.filter((conversation) => {
+          const hiddenAt = hiddenAtByConversation.get(conversation.id);
+          if (!hiddenAt) return true;
+          const latestMessage = latestByConversation.get(conversation.id);
+          return Boolean(latestMessage && new Date(latestMessage.created_at).getTime() > hiddenAt);
+        });
+        setConversations(visibleConversations);
+        setLastMessages(Object.fromEntries(Object.entries(lastMsgs).filter(([matchId]) => visibleConversations.some((conversation) => conversation.id === matchId))));
       }
       // Charger les comptes de messages non lus
       const { data: unreadData } = await supabase
@@ -1356,6 +1382,58 @@ export default function EspacePage() {
     const current = { message, x: event.clientX, y: event.clientY, timer: 0 };
     current.timer = window.setTimeout(() => setMessageActionTarget(message), 550);
     messagePressRef.current = current;
+  };
+
+  const beginConversationPress = (event: ReactPointerEvent, conversation: Conversation) => {
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    conversationLongPressTriggeredRef.current = false;
+    const timer = window.setTimeout(() => {
+      conversationLongPressTriggeredRef.current = true;
+      setConversationToDelete(conversation);
+    }, 600);
+    conversationPressRef.current = { conversation, timer };
+  };
+
+  const endConversationPress = () => {
+    if (!conversationPressRef.current) return;
+    window.clearTimeout(conversationPressRef.current.timer);
+    conversationPressRef.current = null;
+  };
+
+  const deleteConversationForMe = async () => {
+    if (!conversationToDelete || !user) return;
+    const target = conversationToDelete;
+    setConversationDeleteBusy(true);
+    const { data, error } = await supabase.rpc('hide_conversation_for_me', { p_match_id: target.id });
+    setConversationDeleteBusy(false);
+    if (error || !data?.ok) {
+      console.error('[messages] Échec de suppression de la conversation :', error ?? data);
+      setConversationToDelete(null);
+      setInfoModal({ title: 'Suppression impossible', message: error?.message || 'La conversation n’a pas pu être supprimée. Réessaie.', confirmLabel: 'OK' });
+      return;
+    }
+    setConversationToDelete(null);
+    setConversations((current) => current.filter((conversation) => conversation.id !== target.id));
+    setLastMessages((current) => {
+      const next = { ...current };
+      delete next[target.id];
+      return next;
+    });
+    const unread = unreadCounts[target.id] ?? 0;
+    setUnreadCounts((current) => {
+      const next = { ...current };
+      delete next[target.id];
+      return next;
+    });
+    if (unread > 0) {
+      setTotalUnread((current) => Math.max(0, current - unread));
+      setUnreadCount(Math.max(0, totalUnread - unread));
+    }
+    if (activeConv === target.id) {
+      setActiveConv(null);
+      router.replace('/espace?tab=messages', { scroll: false });
+    }
+    void refreshUnreadMessages();
   };
 
   const endMessagePress = (event: ReactPointerEvent) => {
@@ -2647,7 +2725,16 @@ export default function EspacePage() {
                       return (
                         <button 
                           key={c.id} 
+                          onPointerDown={(event) => beginConversationPress(event, c)}
+                          onPointerUp={endConversationPress}
+                          onPointerLeave={endConversationPress}
+                          onPointerCancel={endConversationPress}
+                          onContextMenu={(event) => { event.preventDefault(); conversationLongPressTriggeredRef.current = true; setConversationToDelete(c); }}
                           onClick={() => {
+                            if (conversationLongPressTriggeredRef.current) {
+                              conversationLongPressTriggeredRef.current = false;
+                              return;
+                            }
                             setActiveConv(c.id);
                             // Marquer comme lu
                             if (unreadCounts[c.id] > 0) {
@@ -2656,7 +2743,8 @@ export default function EspacePage() {
                               setUnreadCount(Math.max(0, totalUnread - unreadCounts[c.id]));
                             }
                           }} 
-                          className={`w-full flex items-center gap-3 rounded-xl border border-[#dfd2c6] px-3 py-3 text-left transition ${activeConv === c.id ? 'bg-[#fae4e2]' : 'hover:bg-[#f8f9fd]'}`}
+                          style={{ touchAction: 'pan-y' }}
+                          className={`w-full select-none flex items-center gap-3 rounded-xl border border-[#dfd2c6] px-3 py-3 text-left transition ${activeConv === c.id ? 'bg-[#fae4e2]' : 'hover:bg-[#f8f9fd]'}`}
                         >
                           <div className="relative shrink-0">
                             <div className="h-12 w-12 overflow-hidden rounded-full border-2 border-[#f3e9dc]">
@@ -2683,6 +2771,16 @@ export default function EspacePage() {
                   </div>
                 )}
               </div>
+              {conversationToDelete && <div className="fixed inset-0 z-[115] flex items-end justify-center bg-black/20 px-3 pb-[max(.75rem,env(safe-area-inset-bottom))] pt-3 sm:items-center sm:p-5" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !conversationDeleteBusy) setConversationToDelete(null); }}>
+                <section role="dialog" aria-modal="true" aria-labelledby="delete-conversation-title" className="w-full max-w-md rounded-[24px] border border-[#ececf1] bg-white p-4 shadow-[0_12px_36px_rgba(30,25,40,.18)] dark:border-white/10 dark:bg-[#24242b] sm:p-6">
+                  <h2 id="delete-conversation-title" className="font-display text-lg text-[#241c18] dark:text-white sm:text-xl">Supprimer cette conversation ?</h2>
+                  <p className="mt-2 text-sm text-[#756960] dark:text-white/65">La conversation avec {conversationProfiles[conversationToDelete.user_a === user.id ? conversationToDelete.user_b : conversationToDelete.user_a]?.display_name || 'cette personne'} sera retirée de ta liste et de ton espace.</p>
+                  <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:justify-end">
+                    <button type="button" disabled={conversationDeleteBusy} onClick={() => void deleteConversationForMe()} className="min-h-[54px] w-full rounded-full bg-[#ec3b78] px-5 text-base font-extrabold text-white shadow-[0_8px_20px_rgba(236,59,120,.2)] transition hover:bg-[#c92e63] disabled:opacity-50 sm:w-auto">Supprimer</button>
+                    <button type="button" disabled={conversationDeleteBusy} onClick={() => setConversationToDelete(null)} className="min-h-11 w-full rounded-full px-4 text-sm font-semibold text-[#756960] disabled:opacity-50 sm:w-auto dark:text-white/60">Annuler</button>
+                  </div>
+                </section>
+              </div>}
               <div className={`${activeConv ? 'flex' : 'hidden lg:flex'} h-[calc(100dvh-180px)] min-h-0 w-full min-w-0 flex-col overflow-hidden rounded-[26px] bg-white p-3 shadow-[0_8px_30px_rgba(83,46,32,.05)] sm:p-4 lg:h-[calc(100vh-150px)] lg:min-h-[460px]`}>
                 {activeConv ? (
                   <>
