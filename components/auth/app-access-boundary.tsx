@@ -34,6 +34,7 @@ export function AppAccessBoundary({ children }: { children: ReactNode }) {
   }, [user]);
 
   const currentRoleCheck = roleCheck?.userId === user?.id ? roleCheck : null;
+  const accessControlledPath = ['/admin', '/moderation', '/espace', '/onboarding'].includes(pathname);
   const roleIsChecked = !user || currentRoleCheck?.role !== undefined;
   const staffRole = currentRoleCheck?.role ?? null;
   const isAdmin = staffRole === 'admin';
@@ -50,11 +51,11 @@ export function AppAccessBoundary({ children }: { children: ReactNode }) {
     else if (unauthorizedModeratorRoute) router.replace('/espace');
   }, [needsAdminRoute, needsModeratorRoute, unauthorizedAdminRoute, unauthorizedModeratorRoute, router]);
 
-  if (user && currentRoleCheck?.failed) {
+  if (accessControlledPath && user && currentRoleCheck?.failed) {
     return <main className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[#f8f9fd] px-6 text-center dark:bg-[#101014]"><p className="text-sm font-semibold text-[#625852] dark:text-white/70">Vérification de vos accès indisponible. Rechargez la page pour réessayer.</p><button type="button" onClick={() => window.location.reload()} className="rounded-full bg-[#ec3b78] px-5 py-3 text-sm font-bold text-white">Réessayer</button></main>;
   }
 
-  if (loading || (user && !roleIsChecked) || needsAdminRoute || needsModeratorRoute || unauthorizedAdminRoute || unauthorizedModeratorRoute) {
+  if (accessControlledPath && (loading || (user && !roleIsChecked) || needsAdminRoute || needsModeratorRoute || unauthorizedAdminRoute || unauthorizedModeratorRoute)) {
     return <main className="flex min-h-screen items-center justify-center bg-[#f8f9fd] dark:bg-[#101014]" aria-busy="true"><span className="h-9 w-9 animate-spin rounded-full border-[3px] border-[#ec3b78]/20 border-t-[#ec3b78]" /></main>;
   }
 

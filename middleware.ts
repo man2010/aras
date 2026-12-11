@@ -26,5 +26,7 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)'],
+  // Only refresh the Supabase cookie before private pages. Public pages and API
+  // handlers use the browser session or their own route-level authorization.
+  matcher: ['/espace/:path*', '/admin/:path*', '/moderation/:path*', '/onboarding/:path*'],
 };
