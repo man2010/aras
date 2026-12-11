@@ -672,8 +672,9 @@ export function Footer() {
               <Link href="/inscription" className="hover:text-white">Créer un compte</Link>
               <Link href="/connexion" className="hover:text-white">Se connecter</Link>
               <Link href="/cgu#conduite" className="hover:text-white">Sécurité & respect</Link>
-              <Link href="/cgu" className="hover:text-white">Conditions générales d&apos;utilisation</Link>
+              <Link href="/cgu" className="hover:text-white">Conditions générales (CGU/CGV)</Link>
               <Link href="/politique-confidentialite" className="hover:text-white">Politique de confidentialité</Link>
+              <Link href="/mentions-legales" className="hover:text-white">Mentions légales</Link>
             </div>
           </div>
           <div>

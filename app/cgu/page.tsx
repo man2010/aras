@@ -3,8 +3,8 @@ import Link from 'next/link';
 import { FileText, Mail } from 'lucide-react';
 
 export const metadata: Metadata = {
-  title: 'Conditions générales d\'utilisation',
-  description: 'Consultez les conditions générales d\'utilisation de la plateforme ARAS, espace de rencontres sérieuses et respectueuses.',
+  title: 'Conditions générales d’utilisation et de vente',
+  description: 'Consultez les conditions d’utilisation et de vente des services ARAS.',
 };
 
 const sections = [
@@ -13,7 +13,7 @@ const sections = [
     title: '1. Objet et acceptation',
     paragraphs: [
       'Les présentes Conditions Générales d\'Utilisation (ci-après « CGU ») régissent l\'accès et l\'utilisation de la plateforme ARAS, accessible via le site internet et les applications associées.',
-      'En créant un compte ou en utilisant ARAS, vous reconnaissez avoir lu, compris et accepté l\'intégralité des présentes CGU. Si vous n\'acceptez pas ces conditions, vous ne devez pas utiliser le service.',
+      'En créant un compte, en utilisant ARAS, en envoyant une demande Membres Golden ou en effectuant un paiement, vous reconnaissez avoir lu, compris et accepté les présentes CGU/CGV, le Règlement de la communauté et la Politique de confidentialité. Si vous ne les acceptez pas, vous ne devez pas utiliser le service.',
     ],
   },
   {
@@ -122,6 +122,54 @@ const sections = [
       'En cas de différend, une solution amiable sera recherchée en priorité. À défaut, les tribunaux compétents de Dakar seront saisis, sauf disposition légale contraire.',
     ],
   },
+  {
+    id: 'cgv',
+    title: '14. Conditions générales de vente (CGV)',
+    paragraphs: [
+      'Les présentes dispositions s’appliquent aux formules payantes, aux adhésions Golden et aux événements payants proposés par ARAS. Le prix, la durée et le contenu de chaque offre sont indiqués avant sa validation.',
+      'En validant une commande, vous confirmez les informations présentées à l’écran et autorisez son traitement selon le moyen de paiement proposé.',
+    ],
+  },
+  {
+    id: 'tarifs',
+    title: '15. Formules, tarifs et offres',
+    paragraphs: [
+      'Les tarifs de référence présentés dans le document ARAS sont : Premium gratuit pour les femmes et 4 500 FCFA par mois pour les hommes, Elite à 14 500 FCFA par mois et Golden à 29 500 FCFA. Une offre de lancement ou une réduction peut être appliquée ; les prix et avantages affichés sur la page Tarifs ou le formulaire concerné avant validation font foi. Certaines offres sont actuellement affichées comme gratuites.',
+      'Une offre de lancement peut prévoir les deux premiers mois offerts aux membres inscrits pendant la période annoncée. À son échéance, aucune somme n’est prélevée automatiquement : tout renouvellement nécessite une nouvelle action de votre part.',
+    ],
+  },
+  {
+    id: 'paiement',
+    title: '16. Paiement et activation',
+    paragraphs: [
+      'Les moyens de paiement disponibles sont ceux affichés au moment de la commande. Le document ARAS prévoit notamment Wave, Orange Money et la carte bancaire. Une formule est activée après confirmation du paiement par le prestataire concerné.',
+      'ARAS ne demande ni ne conserve vos codes secrets Wave ou Orange Money. Les prix sont indiqués en francs CFA (FCFA) avant la validation de la commande.',
+    ],
+  },
+  {
+    id: 'annulation-remboursement',
+    title: '17. Annulation, remboursement et rétractation',
+    paragraphs: [
+      'Selon les conditions commerciales communiquées par ARAS, les sommes versées pour une formule, une adhésion ou un événement ne sont pas remboursées en cas de non-utilisation, de suppression du compte par le membre ou de suspension motivée par le non-respect des règles. Si ARAS ne peut fournir un service payé pendant une durée significative de son fait, la formule peut être prolongée de la durée correspondante. Si ARAS annule un événement, celui-ci est reporté.',
+      'Lorsque la réglementation applicable prévoit un droit de rétractation et permet une renonciation pour une prestation exécutée immédiatement, cette renonciation doit être recueillie par une action distincte avant le paiement. Les droits impératifs applicables dans votre pays restent réservés.',
+    ],
+  },
+  {
+    id: 'vente-golden',
+    title: '18. Service Membres Golden',
+    paragraphs: [
+      'Membres Golden est un accompagnement discret qui ne nécessite pas de compte ARAS ni de profil public. La demande est envoyée par formulaire et traitée par l’équipe ARAS ; les informations fournies sont réservées à cet accompagnement conformément à la politique de confidentialité.',
+      'Le tarif de référence indiqué pour l’adhésion est de 29 500 FCFA. Le formulaire affiche actuellement une offre gratuite ; le montant affiché au moment de l’envoi de la demande prévaut. ARAS peut refuser une demande ; si une somme a été payée pour cette demande, elle est restituée en cas de refus.',
+      'L’adhésion donne accès aux événements privés organisés par ARAS, selon les conditions et disponibilités annoncées.',
+    ],
+  },
+  {
+    id: 'evenements-payants',
+    title: '19. Événements payants',
+    paragraphs: [
+      'Le prix, les modalités d’inscription, le nombre de places et les conditions propres à chaque événement sont affichés avant l’inscription. Les participants s’engagent à respecter le règlement de la communauté. En cas d’annulation par ARAS, l’événement est reporté selon les conditions communiquées.',
+    ],
+  },
 ] as const;
 
 export default function CguPage() {
@@ -134,13 +182,13 @@ export default function CguPage() {
           </div>
           <p className="mt-6 text-xs font-extrabold uppercase tracking-[.22em] text-[#ec3b78]">Informations légales</p>
           <h1 className="font-display mt-4 text-4xl tracking-[-.045em] text-[#241c18] sm:text-6xl">
-            Conditions générales <span className="italic text-[#1a6b68]">d&apos;utilisation</span>
+            Conditions générales <span className="italic text-[#1a6b68]">d&apos;utilisation et de vente</span>
           </h1>
           <p className="mx-auto mt-5 max-w-[680px] text-[15px] leading-7 text-[#756960] sm:text-base">
-            Les règles qui encadrent votre utilisation d&apos;ARAS. Nous avons rédigé ce document avec clarté et transparence, pour que chaque membre sache à quoi s&apos;engager.
+            Les règles qui encadrent votre utilisation d&apos;ARAS et les conditions applicables aux offres, adhésions et événements payants.
           </p>
           <p className="mt-3 text-xs font-bold uppercase tracking-[.16em] text-[#9a8b82]">
-            Dernière mise à jour : 14 septembre 2026
+            Dernière mise à jour : 11 décembre 2026
           </p>
         </div>
 
