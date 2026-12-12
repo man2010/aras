@@ -583,7 +583,6 @@ export function Navbar({ isAdminMode = false, isModeratorMode = false }: { isAdm
           <div className="flex flex-col gap-4 text-sm font-bold">
             {!user && (
               <>
-                <Link href="/decouverte" onClick={() => setOpen(false)} className="hover:text-[#ec3b78] transition-colors">Découverte</Link>
                 <Link href="/evenements" onClick={() => setOpen(false)} className="hover:text-[#ec3b78] transition-colors">Événements</Link>
                 <Link href="/#how-it-works" onClick={() => setOpen(false)} className="hover:text-[#ec3b78] transition-colors">Comment ça marche</Link>
                 <Link href="/tarifs" onClick={() => setOpen(false)} className="hover:text-[#ec3b78] transition-colors">Tarifs</Link>
@@ -658,7 +657,6 @@ export function Footer() {
           <div>
             <p className="text-xs font-extrabold uppercase tracking-[.18em] text-[#f4c27a]">Découvrir</p>
             <div className="mt-5 flex flex-col gap-3 text-sm text-white/60">
-              <Link href="/decouverte" className="hover:text-white">Découverte</Link>
               <Link href="/evenements" className="hover:text-white">Événements</Link>
               <Link href="/golden" className="hover:text-white">Rencontre discrète</Link>
               <Link href="/#how-it-works" className="hover:text-white">Comment ça marche</Link>
