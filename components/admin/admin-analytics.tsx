@@ -1,11 +1,12 @@
 'use client';
 
 import { useState } from 'react';
-import { Users, Heart, MessageSquare, Calendar, Download } from 'lucide-react';
+import { Users, Heart, MessageSquare, Calendar, Download, UserRound } from 'lucide-react';
 
 interface AdminAnalyticsProps {
   analytics: {
     dailySignups: { date: string; count: number }[];
+    dailyGenderSignups: { date: string; men: number; women: number }[];
     dailyMessages: { date: string; count: number }[];
     dailyMatches: { date: string; count: number }[];
     userDemographics: { city: string; count: number }[];
@@ -23,6 +24,8 @@ export function AdminAnalytics({ analytics, loading = false, loaded = true, erro
   const [selectedPoint, setSelectedPoint] = useState<{ chart: string; label: string; value: number; unit: string } | null>(null);
   const days = Number.parseInt(timeRange, 10);
   const dailySignups = analytics.dailySignups.slice(-days);
+  const dailyMenSignups = analytics.dailyGenderSignups.slice(-days).map((item) => ({ date: item.date, count: item.men }));
+  const dailyWomenSignups = analytics.dailyGenderSignups.slice(-days).map((item) => ({ date: item.date, count: item.women }));
   const dailyMessages = analytics.dailyMessages.slice(-days);
   const dailyMatches = analytics.dailyMatches.slice(-days);
   const total = (items: { count: number }[]) => items.reduce((sum, item) => sum + item.count, 0);
@@ -89,6 +92,23 @@ export function AdminAnalytics({ analytics, loading = false, loaded = true, erro
       {/* Charts Grid */}
       <div className="grid gap-6 lg:grid-cols-2">
         <p className="-mb-3 text-xs text-[#9a8b82] sm:hidden">Touchez une barre pour afficher sa valeur.</p>
+        {/* Daily signups by gender */}
+        {[{ key: 'menSignups', title: 'Inscriptions des hommes', data: dailyMenSignups, color: '#1a6b68', noun: 'homme' }, { key: 'womenSignups', title: 'Inscriptions des femmes', data: dailyWomenSignups, color: '#ec3b78', noun: 'femme' }].map((chart) => (
+          <div key={chart.key} className="min-w-0 rounded-[26px] bg-white p-4 shadow-[0_8px_30pxrgba(83,46,32,.05)] sm:p-6">
+            <div className="mb-4 flex items-center justify-between gap-3"><div><h3 className="font-display text-lg">{chart.title}</h3><p className="mt-1 text-xs text-[#9a8b82]">{total(chart.data)} sur {days} jours</p></div><UserRound size={20} style={{ color: chart.color }}/></div>
+            <div className="h-64 flex items-end gap-2">
+              {chart.data.slice(-Math.min(days, 14)).map((item, index) => {
+                const label = new Date(item.date).toLocaleDateString('fr-FR');
+                return <div key={index} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-2">
+                  <div className="flex h-[220px] w-full items-end"><button type="button" aria-label={`${item.count} inscription${item.count === 1 ? '' : 's'} ${chart.noun === 'homme' ? 'd’homme' : 'de femme'} le ${label}`} aria-pressed={selectedPoint?.chart === chart.key && selectedPoint.label === label} onClick={() => selectPoint(chart.key, label, item.count, item.count === 1 ? 'inscription' : 'inscriptions')} className="flex h-full w-full items-end focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ec3b78]" title={`${item.count} inscription${item.count === 1 ? '' : 's'}`}><span className={`w-full rounded-t-lg transition ${chart.key === 'menSignups' ? 'bg-[#1a6b68] hover:bg-[#125552]' : 'bg-[#ec3b78] hover:bg-[#c92e63]'} ${selectedPoint?.chart === chart.key && selectedPoint.label === label ? 'ring-2 ring-[#241c18]' : ''}`} style={{ height: `${(barHeight(item.count, chart.data) / 100) * 220}px` }}/></button></div>
+                  <p className="truncate text-[10px] text-[#9a8b82]">{new Date(item.date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}</p>
+                </div>;
+              })}
+            </div>
+            {chart.data.length === 0 && <p className="py-8 text-center text-sm text-[#9a8b82]">Aucune inscription sur cette période.</p>}
+            {pointDetails(chart.key)}
+          </div>
+        ))}
         {/* Daily Signups */}
         <div className="min-w-0 rounded-[26px] bg-white p-4 shadow-[0_8px_30pxrgba(83,46,32,.05)] sm:p-6">
           <div className="mb-4 flex items-center justify-between">

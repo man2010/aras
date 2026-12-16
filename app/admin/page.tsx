@@ -20,7 +20,7 @@ import { AdminSupport } from '@/components/admin/admin-support';
 
 type AdminActivity = { id: string; category: 'new_message' | 'new_signup' | 'new_login' | 'new_match' | 'new_event'; type: string; description: string; created_at: string; details: Record<string, string> };
 type AdminProfile = Profile & { adminLocation?: string | null; adminPlan?: string | null; authContact?: string | null; authContactMethod?: 'email' | 'phone' | null };
-type AdminAnalyticsSnapshot = { dailySignups: { date: string; count: number }[]; dailyMessages: { date: string; count: number }[]; dailyMatches: { date: string; count: number }[]; userDemographics: { city: string; count: number }[]; topProfiles: { profileId: string; profileName: string; likes: number }[] };
+type AdminAnalyticsSnapshot = { dailySignups: { date: string; count: number }[]; dailyGenderSignups: { date: string; men: number; women: number }[]; dailyMessages: { date: string; count: number }[]; dailyMatches: { date: string; count: number }[]; userDemographics: { city: string; count: number }[]; topProfiles: { profileId: string; profileName: string; likes: number }[] };
 
 export default function AdminPage() {
   const { user, loading: authLoading } = useAuth();
@@ -96,6 +96,7 @@ export default function AdminPage() {
   }, []);
   const [analytics, setAnalytics] = useState({
     dailySignups: [] as { date: string; count: number }[],
+    dailyGenderSignups: [] as { date: string; men: number; women: number }[],
     dailyMessages: [] as { date: string; count: number }[],
     dailyMatches: [] as { date: string; count: number }[],
     userDemographics: [] as { city: string; count: number }[],
@@ -439,6 +440,7 @@ export default function AdminPage() {
     const snapshot = data as AdminAnalyticsSnapshot;
     setAnalytics({
       dailySignups: snapshot.dailySignups ?? [],
+      dailyGenderSignups: snapshot.dailyGenderSignups ?? [],
       dailyMessages: snapshot.dailyMessages ?? [],
       dailyMatches: snapshot.dailyMatches ?? [],
       userDemographics: snapshot.userDemographics ?? [],
