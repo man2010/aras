@@ -502,7 +502,6 @@ export function Navbar({ isAdminMode = false, isModeratorMode = false }: { isAdm
         <div className="hidden shrink-0 items-center gap-5 whitespace-nowrap text-[13px] font-bold text-[#625852] nav:flex">
           {!user && (
             <>
-              <Link href="/decouverte" className="transition hover:text-[#ec3b78]">Découverte</Link>
               <Link href="/evenements" className="transition hover:text-[#ec3b78]">Événements</Link>
               <Link href="/#how-it-works" className="transition hover:text-[#ec3b78]">Comment ça marche</Link>
               <Link href="/tarifs" className="transition hover:text-[#ec3b78]">Tarifs</Link>
@@ -657,6 +656,7 @@ export function Footer() {
           <div>
             <p className="text-xs font-extrabold uppercase tracking-[.18em] text-[#f4c27a]">Découvrir</p>
             <div className="mt-5 flex flex-col gap-3 text-sm text-white/60">
+              <Link href="/decouverte" className="hover:text-white">Découverte</Link>
               <Link href="/evenements" className="hover:text-white">Événements</Link>
               <Link href="/golden" className="hover:text-white">Rencontre discrète</Link>
               <Link href="/#how-it-works" className="hover:text-white">Comment ça marche</Link>
