@@ -14,14 +14,32 @@ export async function POST(request: Request) {
   const { data: { user }, error: authError } = await authClient.auth.getUser(accessToken);
   if (authError || !user) return NextResponse.json({ error: 'Session invalide.' }, { status: 401 });
 
-  const { data: profile, error } = await admin.from('profiles').select('is_active,is_temporarily_deactivated').eq('id', user.id).maybeSingle();
+  const { data: profile, error } = await admin.from('profiles')
+    .select('is_active,is_temporarily_deactivated,admin_suspended_until,admin_suspension_restore_deactivated,admin_deletion_pending')
+    .eq('id', user.id).maybeSingle();
   if (error) return NextResponse.json({ error: 'Vérification du compte impossible.' }, { status: 503 });
   if (!profile) return NextResponse.json({ error: 'Ce compte ne possède plus de profil ARAS.' }, { status: 403 });
   if (profile.is_active === false) return NextResponse.json({ error: 'Votre compte est bloqué. Veuillez contacter le support.' }, { status: 403 });
+  if (profile.admin_deletion_pending) return NextResponse.json({ error: 'La suppression de ce compte est en cours.' }, { status: 403 });
+  if (profile.admin_suspended_until && new Date(profile.admin_suspended_until).getTime() > Date.now()) {
+    return NextResponse.json({ error: 'Votre compte est temporairement suspendu.' }, { status: 403 });
+  }
 
-  if (profile.is_temporarily_deactivated) {
+  let temporarilyDeactivated = profile.is_temporarily_deactivated;
+  if (profile.admin_suspended_until) {
+    temporarilyDeactivated = profile.admin_suspension_restore_deactivated ?? false;
+    const { error: restoreError } = await admin.from('profiles').update({
+      is_temporarily_deactivated: temporarilyDeactivated,
+      admin_suspended_until: null,
+      admin_suspension_restore_deactivated: null,
+      admin_suspension_reason: null,
+    }).eq('id', user.id);
+    if (restoreError) return NextResponse.json({ error: 'Impossible de rétablir le compte après sa suspension.' }, { status: 503 });
+  }
+
+  if (temporarilyDeactivated) {
     const { error: updateError } = await admin.from('profiles').update({ is_temporarily_deactivated: false }).eq('id', user.id);
     if (updateError) return NextResponse.json({ error: 'La réactivation du compte a échoué.' }, { status: 503 });
   }
-  return NextResponse.json({ ok: true, reactivated: Boolean(profile.is_temporarily_deactivated) });
+  return NextResponse.json({ ok: true, reactivated: Boolean(temporarilyDeactivated) });
 }

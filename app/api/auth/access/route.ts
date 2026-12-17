@@ -14,10 +14,27 @@ export async function GET(request: Request) {
   if (authError || !user) return NextResponse.json({ error: 'Session invalide.' }, { status: 401 });
 
   const admin = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
-  const { data: profile, error } = await admin.from('profiles').select('is_active,is_temporarily_deactivated').eq('id', user.id).maybeSingle();
+  const { data: profile, error } = await admin.from('profiles')
+    .select('is_active,is_temporarily_deactivated,admin_suspended_until,admin_suspension_restore_deactivated,admin_deletion_pending')
+    .eq('id', user.id).maybeSingle();
   if (error) return NextResponse.json({ error: 'Vérification du compte impossible.' }, { status: 503 });
   if (!profile) return NextResponse.json({ blocked: true, reason: 'profile_missing' }, { status: 403 });
   if (profile?.is_active === false) return NextResponse.json({ blocked: true }, { status: 403 });
-  if (profile?.is_temporarily_deactivated) return NextResponse.json({ blocked: true, reason: 'temporarily_deactivated' }, { status: 403 });
+  if (profile.admin_deletion_pending) return NextResponse.json({ blocked: true, reason: 'deletion_pending' }, { status: 403 });
+  if (profile.admin_suspended_until && new Date(profile.admin_suspended_until).getTime() > Date.now()) {
+    return NextResponse.json({ blocked: true, reason: 'admin_suspended' }, { status: 403 });
+  }
+  let temporarilyDeactivated = profile.is_temporarily_deactivated;
+  if (profile.admin_suspended_until) {
+    temporarilyDeactivated = profile.admin_suspension_restore_deactivated ?? false;
+    const { error: restoreError } = await admin.from('profiles').update({
+      is_temporarily_deactivated: temporarilyDeactivated,
+      admin_suspended_until: null,
+      admin_suspension_restore_deactivated: null,
+      admin_suspension_reason: null,
+    }).eq('id', user.id);
+    if (restoreError) return NextResponse.json({ error: 'Impossible de rétablir le compte après sa suspension.' }, { status: 503 });
+  }
+  if (temporarilyDeactivated) return NextResponse.json({ blocked: true, reason: 'temporarily_deactivated' }, { status: 403 });
   return NextResponse.json({ blocked: false });
 }

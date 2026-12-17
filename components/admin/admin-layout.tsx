@@ -1,9 +1,9 @@
 'use client';
 
 import { ReactNode, useState } from 'react';
-import { TrendingUp, Users, AlertTriangle, Calendar, MessageSquare, BarChart3, Settings, CreditCard, Crown, Bot, Shield, LayoutDashboard, ChevronLeft, ChevronRight, ShieldAlert, LifeBuoy } from 'lucide-react';
+import { TrendingUp, Users, AlertTriangle, Calendar, MessageSquare, BarChart3, Settings, CreditCard, Crown, Bot, Shield, LayoutDashboard, ChevronLeft, ChevronRight, ShieldAlert, LifeBuoy, UserCog } from 'lucide-react';
 
-export type AdminTab = 'dashboard' | 'users' | 'reports' | 'fake-profiles' | 'events' | 'messages' | 'support' | 'analytics' | 'payments' | 'golden' | 'sara' | 'team' | 'settings';
+export type AdminTab = 'dashboard' | 'users' | 'account-management' | 'reports' | 'fake-profiles' | 'events' | 'messages' | 'support' | 'analytics' | 'payments' | 'golden' | 'sara' | 'team' | 'settings';
 
 interface AdminLayoutProps {
   children: ReactNode;
@@ -16,6 +16,7 @@ export function AdminLayout({ children, tab, onTabChange }: AdminLayoutProps) {
   const tabs: { id: AdminTab; label: string; icon: typeof TrendingUp }[] = [
     { id: 'dashboard', label: 'Vue d’ensemble', icon: LayoutDashboard },
     { id: 'users', label: 'Membres', icon: Users },
+    { id: 'account-management', label: 'Gestion des comptes', icon: UserCog },
     { id: 'reports', label: 'Modération', icon: AlertTriangle },
     { id: 'fake-profiles', label: 'Faux profils', icon: ShieldAlert },
     { id: 'payments', label: 'Paiements & abonnements', icon: CreditCard },

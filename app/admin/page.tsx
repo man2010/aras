@@ -17,6 +17,7 @@ import { AdminSettings } from '@/components/admin/admin-settings';
 import { AdminOperations } from '@/components/admin/admin-operations';
 import { AdminFakeProfiles } from '@/components/admin/admin-fake-profiles';
 import { AdminSupport } from '@/components/admin/admin-support';
+import { AdminAccountManagement } from '@/components/admin/admin-account-management';
 
 type AdminActivity = { id: string; category: 'new_message' | 'new_signup' | 'new_login' | 'new_match' | 'new_event'; type: string; description: string; created_at: string; details: Record<string, string> };
 type AdminProfile = Profile & { adminLocation?: string | null; adminPlan?: string | null; authContact?: string | null; authContactMethod?: 'email' | 'phone' | null };
@@ -253,7 +254,7 @@ export default function AdminPage() {
 
   useEffect(() => {
     if (!isAdmin) return;
-    const validTabs: AdminTab[] = ['dashboard', 'users', 'reports', 'fake-profiles', 'events', 'messages', 'support', 'analytics', 'payments', 'golden', 'sara', 'team', 'settings'];
+    const validTabs: AdminTab[] = ['dashboard', 'users', 'account-management', 'reports', 'fake-profiles', 'events', 'messages', 'support', 'analytics', 'payments', 'golden', 'sara', 'team', 'settings'];
     try {
       const storedTab = window.localStorage.getItem('aras:admin-tab');
       if (storedTab && validTabs.includes(storedTab as AdminTab)) setTab(storedTab as AdminTab);
@@ -561,6 +562,10 @@ export default function AdminPage() {
           loadError={profileLoadError}
           loaded={profilesLoaded}
         />
+      </div>
+
+      <div hidden={tab !== 'account-management'}>
+        <AdminAccountManagement active={tab === 'account-management'} />
       </div>
 
       <div hidden={tab !== 'reports'}>
