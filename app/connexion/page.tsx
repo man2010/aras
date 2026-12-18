@@ -224,6 +224,14 @@ export default function ConnexionPage() {
       ? { email: contact, password }
       : { phone: normalizePhone(contact), password };
 
+    // Clear only this browser's previous auth session before switching accounts.
+    const { error: clearSessionError } = await supabase.auth.signOut({ scope: 'local' });
+    if (clearSessionError) {
+      setMessage('La session précédente n’a pas pu être fermée. Rechargez la page puis réessayez.');
+      setLoading(false);
+      return;
+    }
+
     const { data, error } = await supabase.auth.signInWithPassword(credentials as never);
 
     if (error) {
@@ -239,34 +247,45 @@ export default function ConnexionPage() {
     }
 
     if (data.user) {
-      const { data: sessionData } = await supabase.auth.getSession();
-      if (!sessionData.session?.access_token) {
-        await supabase.auth.signOut();
-        setMessage('Nous ne pouvons pas vérifier le statut de votre compte pour le moment. Réessayez dans quelques instants.');
+      const signedInSession = data.session;
+      const expectedContact = method === 'email' ? contact.toLowerCase() : normalizePhone(contact);
+      const sessionContact = method === 'email'
+        ? (signedInSession?.user.email ?? data.user.email ?? '').toLowerCase()
+        : normalizePhone(signedInSession?.user.phone ?? data.user.phone ?? '');
+      if (!signedInSession?.access_token || signedInSession.user.id !== data.user.id || sessionContact !== expectedContact) {
+        await supabase.auth.signOut({ scope: 'local' });
+        setMessage('Le compte renvoyé ne correspond pas aux coordonnées saisies. Aucune session n’a été ouverte. Réessayez.');
         setLoading(false);
         return;
       }
       {
         const reactivation = await fetch('/api/auth/reactivate-account', {
           method: 'POST',
-          headers: { Authorization: `Bearer ${sessionData.session.access_token}` },
+          headers: { Authorization: `Bearer ${signedInSession.access_token}` },
         });
         if (reactivation.status === 403) {
-          await supabase.auth.signOut();
+          await supabase.auth.signOut({ scope: 'local' });
           const result = await reactivation.clone().json().catch(() => null) as { error?: string } | null;
           setMessage(result?.error || 'Ce compte ne peut pas être réactivé. Contactez le support.');
           setLoading(false);
           return;
         }
         if (!reactivation.ok) {
-          await supabase.auth.signOut();
+          await supabase.auth.signOut({ scope: 'local' });
           setMessage('Nous ne pouvons pas vérifier le statut de votre compte pour le moment. Réessayez dans quelques instants.');
           setLoading(false);
           return;
         }
-        const accessCheck = await fetch('/api/auth/access', { headers: { Authorization: `Bearer ${sessionData.session.access_token}` } });
+        const reactivationResult = await reactivation.clone().json().catch(() => null) as { userId?: string } | null;
+        if (reactivationResult?.userId !== data.user.id) {
+          await supabase.auth.signOut({ scope: 'local' });
+          setMessage('La session ne correspond pas au compte demandé. Réessayez.');
+          setLoading(false);
+          return;
+        }
+        const accessCheck = await fetch('/api/auth/access', { headers: { Authorization: `Bearer ${signedInSession.access_token}` }, cache: 'no-store' });
         if (accessCheck.status === 403) {
-          await supabase.auth.signOut();
+          await supabase.auth.signOut({ scope: 'local' });
           const accessResult = await accessCheck.clone().json().catch(() => null) as { reason?: string } | null;
           setMessage(accessResult?.reason === 'profile_missing'
             ? 'Ce compte ne possède plus de profil ARAS. Contactez contact@aras.sn pour obtenir de l’aide.'
@@ -275,15 +294,20 @@ export default function ConnexionPage() {
           return;
         }
         if (!accessCheck.ok) {
-          await supabase.auth.signOut();
+          await supabase.auth.signOut({ scope: 'local' });
           setMessage('Nous ne pouvons pas vérifier le statut de votre compte pour le moment. Réessayez dans quelques instants.');
           setLoading(false);
           return;
         }
+        const accessResult = await accessCheck.clone().json().catch(() => null) as { userId?: string } | null;
+        if (accessResult?.userId !== data.user.id) {
+          await supabase.auth.signOut({ scope: 'local' });
+          setMessage('La session ne correspond pas au compte demandé. Réessayez.');
+          setLoading(false);
+          return;
+        }
       }
-      if (sessionData.session?.access_token) {
-        void fetch('/api/admin/activity-log', { method: 'POST', headers: { Authorization: `Bearer ${sessionData.session.access_token}` } }).catch(() => undefined);
-      }
+      void fetch('/api/admin/activity-log', { method: 'POST', headers: { Authorization: `Bearer ${signedInSession.access_token}` }, cache: 'no-store' }).catch(() => undefined);
       router.replace('/espace');
       return;
     }

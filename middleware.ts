@@ -22,6 +22,11 @@ export async function middleware(request: NextRequest) {
   );
 
   await supabase.auth.getUser();
+  // These routes render or hydrate private account data. Do not let a CDN reuse
+  // a response across visitors, even when the current request did not refresh
+  // its session cookie.
+  response.headers.set('Cache-Control', 'private, no-store, max-age=0, must-revalidate');
+  response.headers.set('Pragma', 'no-cache');
   return response;
 }
 

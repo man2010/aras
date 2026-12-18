@@ -3,6 +3,13 @@ import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { getApplicationUrl } from '@/lib/application-url';
 
+function privateRedirect(url: string) {
+  const response = NextResponse.redirect(url);
+  response.headers.set('Cache-Control', 'private, no-store, max-age=0, must-revalidate');
+  response.headers.set('Pragma', 'no-cache');
+  return response;
+}
+
 export async function GET(request: Request) {
   const requestUrl = new URL(request.url);
   const { searchParams, origin } = requestUrl;
@@ -15,7 +22,7 @@ export async function GET(request: Request) {
     : '/espace';
 
   if (!code) {
-    return NextResponse.redirect(`${siteOrigin}/connexion?error=${encodeURIComponent('La réponse de Google est incomplète. Réessayez.')}`);
+    return privateRedirect(`${siteOrigin}/connexion?error=${encodeURIComponent('La réponse de Google est incomplète. Réessayez.')}`);
   }
 
   const cookieStore = cookies();
@@ -40,14 +47,14 @@ export async function GET(request: Request) {
 
   const { error } = await supabase.auth.exchangeCodeForSession(code);
   if (error) {
-    return NextResponse.redirect(`${siteOrigin}/connexion?error=${encodeURIComponent('La connexion Google a échoué. Réessayez.')}`);
+    return privateRedirect(`${siteOrigin}/connexion?error=${encodeURIComponent('La connexion Google a échoué. Réessayez.')}`);
   }
 
   const { data: userData, error: userError } = await supabase.auth.getUser();
   const user = userData.user;
   if (userError || !user) {
-    await supabase.auth.signOut();
-    return NextResponse.redirect(`${siteOrigin}/connexion?error=${encodeURIComponent('Impossible de vérifier votre session Google. Réessayez.')}`);
+    await supabase.auth.signOut({ scope: 'local' });
+    return privateRedirect(`${siteOrigin}/connexion?error=${encodeURIComponent('Impossible de vérifier votre session Google. Réessayez.')}`);
   }
 
   const googleIdentity = user.identities?.find((identity) => identity.provider === 'google');
@@ -64,9 +71,9 @@ export async function GET(request: Request) {
     } catch {
       // Still end this OAuth session and explain which sign-in method to use.
     }
-    await supabase.auth.signOut();
+    await supabase.auth.signOut({ scope: 'local' });
     const target = flow === 'signup' ? '/inscription' : '/connexion';
-    const response = NextResponse.redirect(
+    const response = privateRedirect(
       `${siteOrigin}${target}?error=${encodeURIComponent(
         'Un compte existe déjà avec cette adresse e-mail. Connectez-vous avec votre méthode habituelle (e-mail ou téléphone). Vous pourrez lier Google depuis votre profil après connexion.'
       )}`
@@ -90,15 +97,15 @@ export async function GET(request: Request) {
       .eq('id', user.id)
       .maybeSingle();
     if (existingProfileError) {
-      await supabase.auth.signOut();
-      const response = NextResponse.redirect(`${siteOrigin}/connexion?error=${encodeURIComponent('Impossible de préparer votre profil. Réessayez.')}`);
+      await supabase.auth.signOut({ scope: 'local' });
+      const response = privateRedirect(`${siteOrigin}/connexion?error=${encodeURIComponent('Impossible de préparer votre profil. Réessayez.')}`);
       cookieStore.getAll().forEach(({ name }) => response.cookies.delete(name));
       return response;
     }
     const justCreatedOAuthAccount = Date.now() - new Date(user.created_at).getTime() < 5 * 60_000;
     if (!existingProfile && !justCreatedOAuthAccount) {
-      await supabase.auth.signOut();
-      const response = NextResponse.redirect(`${siteOrigin}/connexion?error=${encodeURIComponent('Ce compte ne possède plus de profil ARAS. Contactez contact@aras.sn pour obtenir de l’aide.')}`);
+      await supabase.auth.signOut({ scope: 'local' });
+      const response = privateRedirect(`${siteOrigin}/connexion?error=${encodeURIComponent('Ce compte ne possède plus de profil ARAS. Contactez contact@aras.sn pour obtenir de l’aide.')}`);
       authCookies.forEach(({ name, value, options }) => response.cookies.set(name, value, options));
       return response;
     }
@@ -122,15 +129,15 @@ export async function GET(request: Request) {
         onboarding_completed: false,
       });
       if (profileError) {
-        await supabase.auth.signOut();
-        const response = NextResponse.redirect(`${siteOrigin}/connexion?error=${encodeURIComponent('Impossible de préparer votre profil. Réessayez.')}`);
+        await supabase.auth.signOut({ scope: 'local' });
+        const response = privateRedirect(`${siteOrigin}/connexion?error=${encodeURIComponent('Impossible de préparer votre profil. Réessayez.')}`);
         cookieStore.getAll().forEach(({ name }) => response.cookies.delete(name));
         return response;
       }
     }
     if (existingProfile?.is_active === false) {
-      await supabase.auth.signOut();
-      const response = NextResponse.redirect(`${siteOrigin}/connexion?error=${encodeURIComponent('Votre compte est bloqué. Veuillez contacter contact@aras.sn pour obtenir de l’aide.')}`);
+      await supabase.auth.signOut({ scope: 'local' });
+      const response = privateRedirect(`${siteOrigin}/connexion?error=${encodeURIComponent('Votre compte est bloqué. Veuillez contacter contact@aras.sn pour obtenir de l’aide.')}`);
       authCookies.forEach(({ name, value, options }) => response.cookies.set(name, value, options));
       return response;
     }
@@ -157,7 +164,7 @@ export async function GET(request: Request) {
   // Supabase automatically links verified email identities. Existing linked
   // users should sign in; a first-time Google signup should complete onboarding.
   const destination = flow === 'signup' ? '/onboarding' : next;
-  const response = NextResponse.redirect(`${siteOrigin}${destination}`);
+  const response = privateRedirect(`${siteOrigin}${destination}`);
   authCookies.forEach(({ name, value, options }) => response.cookies.set(name, value, options));
   return response;
 }

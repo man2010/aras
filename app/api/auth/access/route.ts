@@ -36,5 +36,5 @@ export async function GET(request: Request) {
     if (restoreError) return NextResponse.json({ error: 'Impossible de rétablir le compte après sa suspension.' }, { status: 503 });
   }
   if (temporarilyDeactivated) return NextResponse.json({ blocked: true, reason: 'temporarily_deactivated' }, { status: 403 });
-  return NextResponse.json({ blocked: false });
+  return NextResponse.json({ blocked: false, userId: user.id }, { headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
 }

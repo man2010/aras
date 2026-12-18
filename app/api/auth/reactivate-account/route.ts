@@ -41,5 +41,5 @@ export async function POST(request: Request) {
     const { error: updateError } = await admin.from('profiles').update({ is_temporarily_deactivated: false }).eq('id', user.id);
     if (updateError) return NextResponse.json({ error: 'La réactivation du compte a échoué.' }, { status: 503 });
   }
-  return NextResponse.json({ ok: true, reactivated: Boolean(temporarilyDeactivated) });
+  return NextResponse.json({ ok: true, userId: user.id, reactivated: Boolean(temporarilyDeactivated) }, { headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
 }
