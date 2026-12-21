@@ -248,13 +248,13 @@ export default function ConnexionPage() {
 
     if (data.user) {
       const signedInSession = data.session;
-      const expectedContact = method === 'email' ? contact.toLowerCase() : normalizePhone(contact);
-      const sessionContact = method === 'email'
-        ? (signedInSession?.user.email ?? data.user.email ?? '').toLowerCase()
-        : normalizePhone(signedInSession?.user.phone ?? data.user.phone ?? '');
-      if (!signedInSession?.access_token || signedInSession.user.id !== data.user.id || sessionContact !== expectedContact) {
+      // Supabase has already authenticated the supplied credentials. Phone
+      // values can be represented differently by country/provider formatting,
+      // so bind the session to the returned user ID instead of comparing the
+      // raw entered phone with Supabase's canonical phone string.
+      if (!signedInSession?.access_token || signedInSession.user.id !== data.user.id) {
         await supabase.auth.signOut({ scope: 'local' });
-        setMessage('Le compte renvoyé ne correspond pas aux coordonnées saisies. Aucune session n’a été ouverte. Réessayez.');
+        setMessage('La session de connexion n’a pas pu être vérifiée. Aucune session n’a été ouverte. Réessayez.');
         setLoading(false);
         return;
       }
