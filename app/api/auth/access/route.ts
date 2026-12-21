@@ -18,7 +18,18 @@ export async function GET(request: Request) {
     .select('is_active,is_temporarily_deactivated,admin_suspended_until,admin_suspension_restore_deactivated,admin_deletion_pending')
     .eq('id', user.id).maybeSingle();
   if (error) return NextResponse.json({ error: 'Vérification du compte impossible.' }, { status: 503 });
-  if (!profile) return NextResponse.json({ blocked: true, reason: 'profile_missing' }, { status: 403 });
+  if (!profile) {
+    // Staff accounts may exist only in admin_roles and need no member profile.
+    // Treat them as valid sessions instead of logging them out after reload.
+    const { data: staffRole, error: staffError } = await admin.from('admin_roles')
+      .select('role')
+      .eq('user_id', user.id)
+      .in('role', ['admin', 'moderator'])
+      .maybeSingle();
+    if (staffError) return NextResponse.json({ error: 'Vérification du compte impossible.' }, { status: 503 });
+    if (!staffRole) return NextResponse.json({ blocked: true, reason: 'profile_missing' }, { status: 403 });
+    return NextResponse.json({ blocked: false, userId: user.id, staff: true }, { headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
+  }
   if (profile?.is_active === false) return NextResponse.json({ blocked: true }, { status: 403 });
   if (profile.admin_deletion_pending) return NextResponse.json({ blocked: true, reason: 'deletion_pending' }, { status: 403 });
   if (profile.admin_suspended_until && new Date(profile.admin_suspended_until).getTime() > Date.now()) {
