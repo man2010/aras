@@ -127,6 +127,45 @@ export default function InscriptionPage() {
         ? { email: contact, password }
         : { phone: normalizePhone(contact), password };
 
+    if (method === 'phone') {
+      const registration = await fetch('/api/auth/register-phone', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: normalizePhone(contact), password }),
+        cache: 'no-store',
+      });
+      const registrationResult = await registration.json().catch(() => null) as { error?: string } | null;
+      if (!registration.ok) {
+        setMessage(registrationResult?.error || 'La création du compte a échoué. Réessayez.');
+        setLoading(false);
+        return;
+      }
+
+      // Phone accounts are created as confirmed by the trusted server, so no
+      // SMS OTP is sent. Sign in immediately to establish the normal session.
+      const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({
+        phone: normalizePhone(contact),
+        password,
+      });
+      if (signInError || !signInData.session) {
+        setMessage('Compte créé. Connectez-vous avec votre numéro et votre mot de passe pour continuer.');
+        setSuccess(true);
+        setLoading(false);
+        return;
+      }
+
+      const profileOk = await finalizeProfile(contact);
+      if (!profileOk) {
+        setLoading(false);
+        return;
+      }
+      setSuccess(true);
+      setMessage('Compte créé avec succès. Complétez maintenant votre profil.');
+      setTimeout(() => router.push('/onboarding'), 1200);
+      setLoading(false);
+      return;
+    }
+
     const { data, error } = await supabase.auth.signUp({
       ...payload,
       options: {
@@ -176,7 +215,7 @@ export default function InscriptionPage() {
     setCountdown(RESEND_COOLDOWN_SECONDS);
     setCanResend(false);
     setSuccess(true);
-    setMessage(method === 'phone' ? 'Un code SMS a été envoyé. Saisissez-le pour confirmer votre compte.' : 'Un email de confirmation a été envoyé. Suivez le lien reçu pour activer votre compte.');
+    setMessage('Un email de confirmation a été envoyé. Suivez le lien reçu pour activer votre compte.');
     setLoading(false);
   };
 
@@ -197,22 +236,12 @@ export default function InscriptionPage() {
         setLoading(false);
         return;
       }
-    } else {
-      const { error } = await supabase.auth.signInWithOtp({
-        phone: normalizePhone(pendingContact),
-      });
-
-      if (error) {
-        setMessage(error.message);
-        setLoading(false);
-        return;
-      }
     }
 
     setCountdown(RESEND_COOLDOWN_SECONDS);
     setCanResend(false);
     setSuccess(true);
-    setMessage(method === 'phone' ? 'Un nouveau code SMS a été envoyé.' : 'Un nouvel email de confirmation a été envoyé.');
+    setMessage('Un nouvel email de confirmation a été envoyé.');
     setLoading(false);
   };
 
@@ -220,60 +249,31 @@ export default function InscriptionPage() {
     setLoading(true);
     setMessage('');
 
-    if (method === 'phone') {
-      const { data, error } = await supabase.auth.verifyOtp({
-        phone: normalizePhone(pendingContact),
-        token: verificationCode.trim(),
-        type: 'sms',
-      });
+    const { data, error } = await supabase.auth.verifyOtp({
+      email: pendingContact,
+      token: verificationCode.trim(),
+      type: 'email',
+    });
 
-      if (error) {
-        setMessage(error.message);
+    if (error) {
+      setMessage(error.message);
+      setLoading(false);
+      return;
+    }
+
+    if (data.user) {
+      const profileOk = await finalizeProfile(pendingContact.split('@')[0]);
+      if (!profileOk) {
         setLoading(false);
         return;
       }
-
-      if (data.user) {
-        const profileOk = await finalizeProfile(pendingContact);
-        if (!profileOk) {
-          setLoading(false);
-          return;
-        }
-        setSuccess(true);
-        if (!message) {
-          setMessage('Téléphone confirmé. Complétez maintenant votre profil.');
-        }
-        setTimeout(() => router.push('/onboarding'), 1200);
-        setLoading(false);
-        return;
+      setSuccess(true);
+      if (!message) {
+        setMessage('Email confirmé. Complétez maintenant votre profil.');
       }
-    } else {
-      const { data, error } = await supabase.auth.verifyOtp({
-        email: pendingContact,
-        token: verificationCode.trim(),
-        type: 'email',
-      });
-
-      if (error) {
-        setMessage(error.message);
-        setLoading(false);
-        return;
-      }
-
-      if (data.user) {
-        const profileOk = await finalizeProfile(pendingContact.split('@')[0]);
-        if (!profileOk) {
-          setLoading(false);
-          return;
-        }
-        setSuccess(true);
-        if (!message) {
-          setMessage('Email confirmé. Complétez maintenant votre profil.');
-        }
-        setTimeout(() => router.push('/onboarding'), 1200);
-        setLoading(false);
-        return;
-      }
+      setTimeout(() => router.push('/onboarding'), 1200);
+      setLoading(false);
+      return;
     }
 
     setMessage('Code invalide ou expiré.');
@@ -290,7 +290,7 @@ export default function InscriptionPage() {
           
           <h1 className="mt-6 font-display text-4xl tracking-[-.04em]">Créer mon compte</h1>
           <p className="mt-2 text-sm leading-6 text-[#756960]">
-            Choisissez email ou téléphone, puis confirmez votre accès avant de rejoindre ARAS.
+            Choisissez e-mail ou téléphone pour créer votre compte ARAS.
           </p>
 
           <div className="mt-6 grid grid-cols-2 gap-2 rounded-full bg-[#f8f9fd] p-1">
@@ -415,9 +415,7 @@ export default function InscriptionPage() {
               <div className="rounded-2xl bg-white p-4 text-sm text-[#756960]">
                 <p className="font-bold text-[#241c18]">Vérification requise</p>
                 <p className="mt-1">
-                  {method === 'phone'
-                    ? `Un code SMS a été envoyé à ${pendingContact}.`
-                    : `Un email a été envoyé à ${pendingContact}.`}
+                  `Un email a été envoyé à ${pendingContact}.`
                 </p>
                 <p className="mt-2 text-xs font-bold text-[#1a6b68]">
                   {canResend ? 'Vous pouvez demander un nouveau code.' : `Vous pourrez renvoyer un code dans ${Math.floor(countdown / 60)} min ${String(countdown % 60).padStart(2, '0')} s.`}
