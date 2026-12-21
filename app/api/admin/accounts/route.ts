@@ -3,7 +3,10 @@ import { NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
 
 export const runtime = 'nodejs';
-export const maxDuration = 60;
+// Full erasure removes related records, audit snapshots, and storage objects.
+// The SQL purge has a bounded 120s statement timeout, so leave room for the
+// complete request to finish and return a reliable retry/success result.
+export const maxDuration = 180;
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL ?? '';
 const ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? '';
