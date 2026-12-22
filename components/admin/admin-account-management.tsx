@@ -25,6 +25,16 @@ const statusLabels: Record<string, string> = {
   all: 'Tous les comptes', active: 'Actifs', blocked: 'Bloqués', suspended: 'Suspendus', pending_deletion: 'Suppression en cours',
 };
 
+async function readApiResponse(response: Response) {
+  const body = await response.text();
+  if (!body) throw new Error(`Le serveur a interrompu la requête (HTTP ${response.status}). Réessayez pour reprendre la suppression.`);
+  try {
+    return JSON.parse(body) as Record<string, unknown>;
+  } catch {
+    throw new Error(`La réponse du serveur est illisible (HTTP ${response.status}). Réessayez pour reprendre la suppression.`);
+  }
+}
+
 function accountStatus(account: Account) {
   if (account.admin_deletion_pending) return { label: 'Suppression en cours', classes: 'bg-orange-50 text-orange-800 ring-orange-200 dark:bg-orange-400/10 dark:text-orange-200 dark:ring-orange-300/20' };
   if (!account.is_active) return { label: 'Bloqué', classes: 'bg-red-50 text-red-800 ring-red-200 dark:bg-red-400/10 dark:text-red-200 dark:ring-red-300/20' };
@@ -66,8 +76,8 @@ export function AdminAccountManagement({ active }: { active: boolean }) {
       if (!token) throw new Error('Session administrateur expirée. Reconnectez-vous.');
       const params = new URLSearchParams({ search, status, page: String(page) });
       const response = await fetch(`/api/admin/accounts?${params}`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'Impossible de charger les comptes.');
+      const result = await readApiResponse(response);
+      if (!response.ok) throw new Error(typeof result.error === 'string' ? result.error : 'Impossible de charger les comptes.');
       const nextTotal = Number(result.total ?? 0);
       const nextLastPage = Math.max(1, Math.ceil(nextTotal / PAGE_SIZE));
       if (page > nextLastPage) {
@@ -98,13 +108,27 @@ export function AdminAccountManagement({ active }: { active: boolean }) {
       const { data: sessionData } = await supabase.auth.getSession();
       const token = sessionData.session?.access_token;
       if (!token) throw new Error('Session administrateur expirée. Reconnectez-vous.');
-      const response = await fetch('/api/admin/accounts', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: dialog.account.user_id, action: dialog.action, durationHours, reason }),
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'L’action n’a pas abouti.');
+      let deletionFinished = dialog.action !== 'delete';
+      let deletionSteps = 0;
+      do {
+        const response = await fetch('/api/admin/accounts', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId: dialog.account.user_id, action: dialog.action, durationHours, reason }),
+          cache: 'no-store',
+        });
+        const result = await readApiResponse(response);
+        if (!response.ok) throw new Error(typeof result.error === 'string' ? result.error : 'L’action n’a pas abouti.');
+        if (dialog.action === 'delete') {
+          deletionFinished = result.deleted === true;
+          deletionSteps += 1;
+          if (!deletionFinished && deletionSteps >= 250) {
+            throw new Error('La suppression avance encore. Relancez « Reprendre la suppression » pour continuer.');
+          }
+        } else {
+          deletionFinished = true;
+        }
+      } while (!deletionFinished);
       setDialog(null);
       setReason('');
       await loadAccounts();

@@ -3,10 +3,9 @@ import { NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
 
 export const runtime = 'nodejs';
-// Full erasure removes related records, audit snapshots, and storage objects.
-// The SQL purge has a bounded 120s statement timeout, so leave room for the
-// complete request to finish and return a reliable retry/success result.
-export const maxDuration = 180;
+// Amplify Hosting compute has a hard 60s invocation cap. Each deletion request
+// now advances one bounded SQL cleanup step and returns before that limit.
+export const maxDuration = 60;
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL ?? '';
 const ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? '';
@@ -114,7 +113,13 @@ async function removeStoragePaths(admin: NonNullable<ReturnType<typeof getSupaba
 async function deleteAccount(auth: Extract<Authorization, { admin: unknown }>, targetId: string) {
   if (targetId === auth.actorId) throw new Error('Vous ne pouvez pas supprimer votre propre compte administrateur.');
   const { data: target, error: targetError } = await auth.admin.auth.admin.getUserById(targetId);
-  if (targetError || !target?.user) throw new Error('Ce compte est introuvable ou a déjà été supprimé.');
+  // If a final response was lost after the last cleanup step, a retry should
+  // report success rather than turn an already completed erasure into an error.
+  if (targetError) {
+    if (/not found|user does not exist|404/i.test(targetError.message)) return true;
+    throw new Error(`Impossible de lire le compte à supprimer : ${targetError.message}`);
+  }
+  if (!target?.user) return true;
   const { data: staff } = await auth.admin.from('admin_roles').select('role').eq('user_id', targetId).maybeSingle();
   if (staff) throw new Error('Les comptes de l’équipe doivent être gérés depuis « Équipe & accès ».');
 
@@ -167,11 +172,12 @@ async function deleteAccount(auth: Extract<Authorization, { admin: unknown }>, t
   await removeStoragePaths(auth.admin, 'avatars', [...avatarPaths, ...urlAvatarPaths, ...mappedPublicPaths]);
   await removeStoragePaths(auth.admin, 'profile-photos-private', [...privatePaths, ...mappedPrivatePaths]);
 
-  const { error: deleteError } = await auth.admin.rpc('admin_delete_user_account', {
+  const { data: progress, error: deleteError } = await auth.admin.rpc('admin_delete_user_account_step', {
     p_actor_id: auth.actorId,
     p_target_user_id: targetId,
   });
-  if (deleteError) throw new Error(`Les fichiers ont été supprimés et le compte reste verrouillé, mais l’effacement des données a échoué : ${deleteError.message}`);
+  if (deleteError) throw new Error(`La suppression reste en cours. L’étape SQL n’a pas abouti : ${deleteError.message}`);
+  return Boolean((progress as { done?: boolean } | null)?.done);
 }
 
 export async function POST(request: Request) {
@@ -187,8 +193,8 @@ export async function POST(request: Request) {
 
   try {
     if (action === 'delete') {
-      await deleteAccount(auth, userId);
-      return NextResponse.json({ ok: true, deleted: true });
+      const deleted = await deleteAccount(auth, userId);
+      return NextResponse.json({ ok: true, deleted }, { status: deleted ? 200 : 202, headers: { 'Cache-Control': 'private, no-store' } });
     }
     const { data: target, error: userError } = await auth.admin.auth.admin.getUserById(userId);
     if (userError || !target.user) return NextResponse.json({ error: 'Compte introuvable.' }, { status: 404 });

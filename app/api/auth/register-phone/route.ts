@@ -49,8 +49,15 @@ export async function POST(request: Request) {
   });
   if (error || !data.user) {
     const duplicate = /already registered|already exists|phone.*taken/i.test(error?.message ?? '');
+    const weakPassword = /password.*(short|weak|length|character|compromis|leak)|weak_password|password_too_short/i.test(
+      `${error?.code ?? ''} ${error?.message ?? ''}`,
+    );
     return NextResponse.json({
-      error: duplicate ? 'Un compte existe déjà avec ce numéro de téléphone. Connectez-vous plutôt.' : 'La création du compte a échoué. Réessayez dans quelques instants.',
+      error: duplicate
+        ? 'Un compte existe déjà avec ce numéro de téléphone. Connectez-vous plutôt.'
+        : weakPassword
+          ? 'Supabase refuse ce mot de passe : il doit respecter la longueur minimale configurée dans le projet et ne pas être identifié comme compromis.'
+          : 'La création du compte a échoué. Réessayez dans quelques instants.',
     }, { status: duplicate ? 409 : 400 });
   }
 
