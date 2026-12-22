@@ -222,12 +222,27 @@ export async function POST(request: Request) {
       }
       await auth.admin.from('account_sessions').delete().eq('user_id', userId);
     } else if (action === 'unblock') {
-      const { error } = await auth.admin.from('profiles').update({ is_active: true }).eq('id', userId);
+      const { error } = await auth.admin.from('profiles').update({
+        is_active: true,
+        is_temporarily_deactivated: profile?.admin_suspended_until
+          ? profile.admin_suspension_restore_deactivated ?? false
+          : profile?.is_temporarily_deactivated ?? false,
+        admin_suspended_until: null,
+        admin_suspension_restore_deactivated: null,
+        admin_suspension_reason: null,
+        is_online: false,
+      }).eq('id', userId);
       if (error) throw new Error(`Impossible de réactiver le profil : ${error.message}`);
       const { error: unbanError } = await auth.admin.auth.admin.updateUserById(userId, { ban_duration: 'none' });
       if (unbanError) {
         await auth.admin.from('profiles').update({ is_active: false }).eq('id', userId);
         throw new Error(`Le compte reste bloqué car la réactivation de connexion a échoué : ${unbanError.message}`);
+      }
+      const { data: refreshedUser, error: refreshUserError } = await auth.admin.auth.admin.getUserById(userId);
+      if (refreshUserError) throw new Error(`Le statut de connexion n’a pas pu être confirmé : ${refreshUserError.message}`);
+      const bannedUntil = refreshedUser.user?.banned_until ? Date.parse(refreshedUser.user.banned_until) : Number.NaN;
+      if (Number.isFinite(bannedUntil) && bannedUntil > Date.now()) {
+        throw new Error('Supabase indique que le bannissement est encore actif. Réessayez le déblocage.');
       }
       const { error: controlError } = await auth.admin.from('admin_account_controls').delete().eq('user_id', userId);
       if (controlError) throw new Error(`La connexion est rétablie, mais le statut administrateur n’a pas pu être actualisé : ${controlError.message}`);
