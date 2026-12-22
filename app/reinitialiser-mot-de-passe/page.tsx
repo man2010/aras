@@ -108,9 +108,39 @@ export default function ResetPasswordPage() {
       return;
     }
     setBusy(true);
+    const { data: currentSession } = await supabase.auth.getSession();
+    if (!currentSession.session) {
+      setStep('code');
+      setCode('');
+      setMessage('La session de vérification a expiré. Validez de nouveau le code avant de modifier le mot de passe.');
+      setBusy(false);
+      return;
+    }
+
+    // Recovery links can remain open on mobile for a while. Refresh the
+    // temporary Supabase session before attempting the password update.
+    const { data: refreshedSession, error: refreshError } = await supabase.auth.refreshSession();
+    if (refreshError || !refreshedSession.session) {
+      setStep('code');
+      setCode('');
+      setPassword('');
+      setConfirmation('');
+      setMessage('La session de vérification a expiré. Validez de nouveau le code reçu.');
+      setBusy(false);
+      return;
+    }
+
     const { error } = await supabase.auth.updateUser({ password });
     if (error) {
-      setMessage('Impossible de modifier le mot de passe. Vérifiez votre connexion et réessayez.');
+      if (error.status === 401 || error.status === 403) {
+        setStep('code');
+        setCode('');
+        setPassword('');
+        setConfirmation('');
+        setMessage('La session de vérification a expiré. Validez de nouveau le code reçu.');
+      } else {
+        setMessage('Le mot de passe n’a pas pu être enregistré. Vérifiez votre connexion puis réessayez.');
+      }
       setBusy(false);
       return;
     }

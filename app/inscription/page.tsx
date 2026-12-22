@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -13,10 +13,6 @@ import { getAuthRedirectOrigin, supabase } from '@/lib/supabase';
 
 type Method = 'email' | 'phone';
 const RESEND_COOLDOWN_SECONDS = 5 * 60;
-
-function isStrongPassword(value: string) {
-  return value.length >= 8 && /[A-Z]/.test(value) && /\d/.test(value) && /[^A-Za-z0-9]/.test(value);
-}
 
 export default function InscriptionPage() {
   const router = useRouter();
@@ -32,17 +28,6 @@ export default function InscriptionPage() {
   const [verificationCode, setVerificationCode] = useState('');
   const [countdown, setCountdown] = useState(RESEND_COOLDOWN_SECONDS);
   const [canResend, setCanResend] = useState(false);
-
-  const canSubmit = useMemo(() => {
-    return isStrongPassword(password);
-  }, [password]);
-  const passwordChecks = useMemo(() => [
-    { label: '8 caractères minimum', valid: password.length >= 8 },
-    { label: 'Une majuscule', valid: /[A-Z]/.test(password) },
-    { label: 'Un chiffre', valid: /\d/.test(password) },
-    { label: 'Un symbole', valid: /[^A-Za-z0-9]/.test(password) },
-  ], [password]);
-  const passwordStrength = passwordChecks.filter((check) => check.valid).length;
 
   useEffect(() => {
     const errorParam = searchParams.get('error');
@@ -110,8 +95,8 @@ export default function InscriptionPage() {
       return;
     }
 
-    if (!isStrongPassword(password)) {
-      setMessage('Le mot de passe doit contenir au moins 8 caractères, une majuscule, un chiffre et un symbole.');
+    if (!password) {
+      setMessage('Saisissez un mot de passe.');
       setLoading(false);
       return;
     }
@@ -349,12 +334,11 @@ export default function InscriptionPage() {
                 <div className="relative mt-2">
                   <input
                     required
-                    minLength={8}
                     name="password"
                     type={showPw ? 'text' : 'password'}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Au moins 8 caractères, variés"
+                    placeholder="Votre mot de passe"
                     className="w-full rounded-xl border border-[#dfd2c6] bg-white px-4 py-3.5 pr-12 text-sm outline-none transition focus:border-[#ec3b78]"
                   />
                   <button
@@ -364,14 +348,6 @@ export default function InscriptionPage() {
                   >
                     {showPw ? <EyeOff size={18} /> : <Eye size={18} />}
                   </button>
-                </div>
-                <div className="mt-3" aria-live="polite">
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="font-semibold text-[#756960]">8 caractères minimum</span>
-                  </div>
-                  <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[#e8e3dd]" role="meter" aria-label={`Robustesse du mot de passe : ${passwordStrength} critères sur 4`} aria-valuemin={0} aria-valuemax={4} aria-valuenow={passwordStrength}>
-                    <div className={`h-full rounded-full transition-[width,background-color] duration-200 ${passwordStrength === 4 ? 'bg-[#1a6b68]' : 'bg-[#c88a27]'}`} style={{ width: `${passwordStrength * 25}%` }} />
-                  </div>
                 </div>
               </div>
 
@@ -404,7 +380,7 @@ export default function InscriptionPage() {
               )}
 
               <button
-                disabled={loading || !canSubmit}
+                disabled={loading}
                 className="w-full rounded-full bg-[#ec3b78] py-4 text-sm font-extrabold text-white transition hover:bg-[#c92e63] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {loading ? 'Un instant...' : 'Créer mon compte'} <ArrowRight size={16} className="ml-2 inline" />

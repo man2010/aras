@@ -15,7 +15,7 @@ type AuthPhoneInputProps = {
 export function AuthPhoneInput({
   name = 'contact',
   required,
-  placeholder = '77 123 45 67',
+  placeholder = '',
   value,
   onChange,
 }: AuthPhoneInputProps) {

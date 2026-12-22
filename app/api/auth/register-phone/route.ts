@@ -3,10 +3,6 @@ import { NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
 import { isValidPhone, normalizePhone } from '@/lib/phone';
 
-function strongPassword(value: string) {
-  return value.length >= 8 && /[A-Z]/.test(value) && /\d/.test(value) && /[^A-Za-z0-9]/.test(value);
-}
-
 async function allowSignupAttempt(admin: NonNullable<ReturnType<typeof getSupabaseAdmin>>, request: Request, phone: string) {
   const secret = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!secret) return false;
@@ -39,7 +35,7 @@ export async function POST(request: Request) {
   const phone = normalizePhone(typeof body.phone === 'string' ? body.phone : '');
   const password = typeof body.password === 'string' ? body.password : '';
   if (!isValidPhone(phone)) return NextResponse.json({ error: 'Veuillez saisir un numéro de téléphone valide.' }, { status: 400 });
-  if (!strongPassword(password)) return NextResponse.json({ error: 'Le mot de passe doit contenir au moins 8 caractères, une majuscule, un chiffre et un symbole.' }, { status: 400 });
+  if (!password) return NextResponse.json({ error: 'Saisissez un mot de passe.' }, { status: 400 });
 
   if (!await allowSignupAttempt(admin, request, phone)) {
     return NextResponse.json({ error: 'Trop de tentatives d’inscription. Réessayez dans 15 minutes.' }, { status: 429 });
