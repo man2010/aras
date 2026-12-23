@@ -53,8 +53,14 @@ export async function GET(request: Request) {
   });
   if (error) return NextResponse.json({ error: `Impossible de charger les comptes : ${error.message}` }, { status: 500 });
   const rows = (data ?? []) as Array<Record<string, unknown>>;
+  const ids = rows.map((row) => String(row.user_id ?? '')).filter(Boolean);
+  const { data: deletionRows, error: deletionError } = ids.length
+    ? await auth.admin.from('admin_account_deletions').select('user_id,purge_after').in('user_id', ids)
+    : { data: [], error: null };
+  if (deletionError) return NextResponse.json({ error: 'Impossible de lire les échéances de suppression.' }, { status: 503 });
+  const purgeById = new Map((deletionRows ?? []).map((row) => [row.user_id, row.purge_after]));
   return NextResponse.json({
-    accounts: rows,
+    accounts: rows.map((row) => ({ ...row, deletion_purge_after: purgeById.get(row.user_id) ?? null })),
     total: Number(rows[0]?.total_count ?? 0),
     page,
     pageSize,
@@ -110,16 +116,70 @@ async function removeStoragePaths(admin: NonNullable<ReturnType<typeof getSupaba
   }
 }
 
+async function scheduleAccountDeletion(auth: Extract<Authorization, { admin: unknown }>, targetId: string) {
+  if (targetId === auth.actorId) throw new Error('Vous ne pouvez pas demander la suppression de votre propre compte administrateur.');
+  const { data: target, error: targetError } = await auth.admin.auth.admin.getUserById(targetId);
+  if (targetError || !target?.user) throw new Error('Ce compte est introuvable ou déjà supprimé.');
+  const { data: staff } = await auth.admin.from('admin_roles').select('role').eq('user_id', targetId).maybeSingle();
+  if (staff) throw new Error('Les comptes de l’équipe doivent être gérés depuis « Équipe & accès ».');
+
+  const { data: existing, error: existingError } = await auth.admin.from('admin_account_deletions')
+    .select('user_id,purge_after').eq('user_id', targetId).maybeSingle();
+  if (existingError) throw new Error(`Impossible de lire la demande existante : ${existingError.message}`);
+  if (existing?.purge_after) return { scheduled: true, purgeAfter: existing.purge_after };
+
+  const { data: profile, error: profileError } = await auth.admin.from('profiles')
+    .select('is_active,is_temporarily_deactivated,admin_suspended_until,admin_suspension_restore_deactivated,admin_suspension_reason')
+    .eq('id', targetId).maybeSingle();
+  if (profileError) throw new Error(`Impossible de lire le statut du compte : ${profileError.message}`);
+  const purgeAfter = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+  const originalBan = target.user.banned_until ? new Date(target.user.banned_until).toISOString() : null;
+  const { error: requestError } = await auth.admin.from('admin_account_deletions').upsert({
+    user_id: targetId,
+    requested_by: auth.actorId,
+    purge_after: purgeAfter,
+    original_is_active: profile?.is_active ?? true,
+    original_is_temporarily_deactivated: profile?.is_temporarily_deactivated ?? false,
+    original_admin_suspended_until: profile?.admin_suspended_until ?? null,
+    original_admin_suspension_restore_deactivated: profile?.admin_suspension_restore_deactivated ?? null,
+    original_admin_suspension_reason: profile?.admin_suspension_reason ?? null,
+    original_auth_banned_until: originalBan,
+  }, { onConflict: 'user_id' });
+  if (requestError) throw new Error(`La demande de suppression n’a pas pu être enregistrée : ${requestError.message}`);
+
+  const { error: banError } = await auth.admin.auth.admin.updateUserById(targetId, { ban_duration: LONG_BAN });
+  if (banError) {
+    await auth.admin.from('admin_account_deletions').delete().eq('user_id', targetId);
+    throw new Error(`Impossible de verrouiller le compte : ${banError.message}`);
+  }
+  const { error: lockError } = await auth.admin.from('profiles').update({
+    is_active: false, is_temporarily_deactivated: true, is_online: false, admin_deletion_pending: true,
+  }).eq('id', targetId);
+  if (lockError) {
+    await auth.admin.auth.admin.updateUserById(targetId, { ban_duration: originalBan && Date.parse(originalBan) > Date.now() ? `${Math.ceil((Date.parse(originalBan) - Date.now()) / 1000)}s` : 'none' });
+    await auth.admin.from('admin_account_deletions').delete().eq('user_id', targetId);
+    throw new Error(`Le compte n’a pas pu être verrouillé : ${lockError.message}`);
+  }
+  await auth.admin.from('account_sessions').delete().eq('user_id', targetId);
+  return { scheduled: true, purgeAfter };
+}
+
 async function deleteAccount(auth: Extract<Authorization, { admin: unknown }>, targetId: string) {
   if (targetId === auth.actorId) throw new Error('Vous ne pouvez pas supprimer votre propre compte administrateur.');
   const { data: target, error: targetError } = await auth.admin.auth.admin.getUserById(targetId);
   // If a final response was lost after the last cleanup step, a retry should
   // report success rather than turn an already completed erasure into an error.
   if (targetError) {
-    if (/not found|user does not exist|404/i.test(targetError.message)) return true;
+    if (/not found|user does not exist|404/i.test(targetError.message)) {
+      await auth.admin.from('admin_account_deletions').delete().eq('user_id', targetId);
+      return true;
+    }
     throw new Error(`Impossible de lire le compte à supprimer : ${targetError.message}`);
   }
-  if (!target?.user) return true;
+  if (!target?.user) {
+    await auth.admin.from('admin_account_deletions').delete().eq('user_id', targetId);
+    return true;
+  }
   const { data: staff } = await auth.admin.from('admin_roles').select('role').eq('user_id', targetId).maybeSingle();
   if (staff) throw new Error('Les comptes de l’équipe doivent être gérés depuis « Équipe & accès ».');
 
@@ -181,6 +241,27 @@ async function deleteAccount(auth: Extract<Authorization, { admin: unknown }>, t
 }
 
 export async function POST(request: Request) {
+  const cronSecret = process.env.ACCOUNT_ERASURE_CRON_SECRET;
+  if (cronSecret && request.headers.get('authorization') === `Bearer ${cronSecret}`) {
+    const admin = getSupabaseAdmin();
+    if (!admin) return NextResponse.json({ error: 'Service indisponible.' }, { status: 503 });
+    const { data: due, error } = await admin.from('admin_account_deletions')
+      .select('user_id,requested_by')
+      .not('purge_after', 'is', null)
+      .lte('purge_after', new Date().toISOString())
+      .order('purge_after', { ascending: true })
+      .limit(1)
+      .maybeSingle();
+    if (error) return NextResponse.json({ error: 'Impossible de lire les suppressions arrivées à échéance.' }, { status: 503 });
+    if (!due) return NextResponse.json({ ok: true, processed: false }, { headers: { 'Cache-Control': 'no-store' } });
+    try {
+      const deleted = await deleteAccount({ admin, actorId: due.requested_by }, due.user_id);
+      return NextResponse.json({ ok: true, processed: true, deleted }, { headers: { 'Cache-Control': 'no-store' } });
+    } catch (error) {
+      console.error('Échec d’une étape de suppression arrivée à échéance :', error);
+      return NextResponse.json({ error: 'La suppression reste en attente et sera retentée automatiquement.' }, { status: 503 });
+    }
+  }
   const auth = await authorize(request);
   if (!('admin' in auth)) return auth.response;
   let body: { userId?: unknown; action?: unknown; durationHours?: unknown; reason?: unknown };
@@ -193,8 +274,28 @@ export async function POST(request: Request) {
 
   try {
     if (action === 'delete') {
-      const deleted = await deleteAccount(auth, userId);
-      return NextResponse.json({ ok: true, deleted }, { status: deleted ? 200 : 202, headers: { 'Cache-Control': 'private, no-store' } });
+      const scheduled = await scheduleAccountDeletion(auth, userId);
+      return NextResponse.json({ ok: true, ...scheduled }, { headers: { 'Cache-Control': 'private, no-store' } });
+    }
+    if (action === 'restore_delete') {
+      const { data: deletion, error: deletionError } = await auth.admin.from('admin_account_deletions')
+        .select('original_auth_banned_until').eq('user_id', userId).maybeSingle();
+      if (deletionError) throw new Error(`Impossible de lire la demande de suppression : ${deletionError.message}`);
+      if (!deletion) return NextResponse.json({ error: 'Aucune suppression en attente pour ce compte.' }, { status: 404 });
+      const originalBan = deletion.original_auth_banned_until ? Date.parse(deletion.original_auth_banned_until) : Number.NaN;
+      const banDuration = Number.isFinite(originalBan) && originalBan > Date.now() ? `${Math.ceil((originalBan - Date.now()) / 1000)}s` : 'none';
+      const { error: unbanError } = await auth.admin.auth.admin.updateUserById(userId, { ban_duration: banDuration });
+      if (unbanError) throw new Error(`Impossible de rétablir l’accès au compte : ${unbanError.message}`);
+      const { data: restored, error: restoreError } = await auth.admin.rpc('admin_restore_scheduled_account_deletion', {
+        p_actor_id: auth.actorId,
+        p_target_user_id: userId,
+      });
+      if (restoreError) throw new Error(`La restauration du compte a échoué : ${restoreError.message}`);
+      if (restored !== true) {
+        await auth.admin.auth.admin.updateUserById(userId, { ban_duration: LONG_BAN });
+        return NextResponse.json({ error: 'Le délai de 24 heures est écoulé. La suppression définitive a commencé.' }, { status: 409 });
+      }
+      return NextResponse.json({ ok: true, restored: true }, { headers: { 'Cache-Control': 'private, no-store' } });
     }
     const { data: target, error: userError } = await auth.admin.auth.admin.getUserById(userId);
     if (userError || !target.user) return NextResponse.json({ error: 'Compte introuvable.' }, { status: 404 });

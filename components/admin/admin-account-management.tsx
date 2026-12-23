@@ -14,15 +14,16 @@ type Account = {
   admin_suspended_until: string | null;
   admin_suspension_reason: string | null;
   admin_deletion_pending: boolean;
+  deletion_purge_after: string | null;
   created_at: string;
 };
 
-type AccountAction = 'block' | 'unblock' | 'suspend' | 'unsuspend' | 'delete';
+type AccountAction = 'block' | 'unblock' | 'suspend' | 'unsuspend' | 'delete' | 'restore_delete';
 type DialogState = { account: Account; action: AccountAction } | null;
 const PAGE_SIZE = 25;
 
 const statusLabels: Record<string, string> = {
-  all: 'Tous les comptes', active: 'Actifs', blocked: 'Bloqués', suspended: 'Suspendus', pending_deletion: 'Suppression en cours',
+  all: 'Tous les comptes', active: 'Actifs', blocked: 'Bloqués', suspended: 'Suspendus', pending_deletion: 'Suppression programmée',
 };
 
 async function readApiResponse(response: Response) {
@@ -36,7 +37,7 @@ async function readApiResponse(response: Response) {
 }
 
 function accountStatus(account: Account) {
-  if (account.admin_deletion_pending) return { label: 'Suppression en cours', classes: 'bg-orange-50 text-orange-800 ring-orange-200 dark:bg-orange-400/10 dark:text-orange-200 dark:ring-orange-300/20' };
+  if (account.admin_deletion_pending) return { label: 'Suppression programmée', classes: 'bg-orange-50 text-orange-800 ring-orange-200 dark:bg-orange-400/10 dark:text-orange-200 dark:ring-orange-300/20' };
   if (!account.is_active) return { label: 'Bloqué', classes: 'bg-red-50 text-red-800 ring-red-200 dark:bg-red-400/10 dark:text-red-200 dark:ring-red-300/20' };
   if (account.admin_suspended_until && new Date(account.admin_suspended_until).getTime() > Date.now()) return { label: 'Suspendu temporairement', classes: 'bg-amber-50 text-amber-800 ring-amber-200 dark:bg-amber-400/10 dark:text-amber-200 dark:ring-amber-300/20' };
   if (account.admin_suspended_until) return { label: 'Suspension terminée', classes: 'bg-emerald-50 text-emerald-800 ring-emerald-200 dark:bg-emerald-400/10 dark:text-emerald-200 dark:ring-emerald-300/20' };
@@ -108,31 +109,19 @@ export function AdminAccountManagement({ active }: { active: boolean }) {
       const { data: sessionData } = await supabase.auth.getSession();
       const token = sessionData.session?.access_token;
       if (!token) throw new Error('Session administrateur expirée. Reconnectez-vous.');
-      let deletionFinished = dialog.action !== 'delete';
-      let deletionSteps = 0;
-      do {
-        const response = await fetch('/api/admin/accounts', {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ userId: dialog.account.user_id, action: dialog.action, durationHours, reason }),
-          cache: 'no-store',
-        });
-        const result = await readApiResponse(response);
-        if (!response.ok) throw new Error(typeof result.error === 'string' ? result.error : 'L’action n’a pas abouti.');
-        if (dialog.action === 'delete') {
-          deletionFinished = result.deleted === true;
-          deletionSteps += 1;
-          if (!deletionFinished && deletionSteps >= 250) {
-            throw new Error('La suppression avance encore. Relancez « Reprendre la suppression » pour continuer.');
-          }
-        } else {
-          deletionFinished = true;
-        }
-      } while (!deletionFinished);
+      const response = await fetch('/api/admin/accounts', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: dialog.account.user_id, action: dialog.action, durationHours, reason }),
+        cache: 'no-store',
+      });
+      const result = await readApiResponse(response);
+      if (!response.ok) throw new Error(typeof result.error === 'string' ? result.error : 'L’action n’a pas abouti.');
       setDialog(null);
       setReason('');
       await loadAccounts();
-      if (dialog.action === 'delete') setSuccessMessage('Compte supprimé. Le profil, les conversations, les fichiers et les données associées ont été effacés.');
+      if (dialog.action === 'delete') setSuccessMessage(`Suppression programmée. Le compte est verrouillé et pourra être restauré pendant 24 heures${typeof result.purgeAfter === 'string' ? `, jusqu’au ${new Date(result.purgeAfter).toLocaleString('fr-FR')}` : ''}.`);
+      if (dialog.action === 'restore_delete') setSuccessMessage('Compte restauré. La suppression définitive a été annulée.');
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : 'L’action n’a pas abouti.');
     } finally {
@@ -140,7 +129,8 @@ export function AdminAccountManagement({ active }: { active: boolean }) {
     }
   };
 
-  const dialogTitle = dialog?.action === 'delete' ? (dialog.account.admin_deletion_pending ? 'Reprendre la suppression' : 'Supprimer définitivement le compte')
+  const dialogTitle = dialog?.action === 'delete' ? 'Programmer la suppression'
+    : dialog?.action === 'restore_delete' ? 'Restaurer le compte'
     : dialog?.action === 'suspend' ? 'Suspendre temporairement'
       : dialog?.action === 'unsuspend' ? 'Lever la suspension'
         : dialog?.action === 'block' ? 'Bloquer ce compte' : 'Débloquer ce compte';
@@ -183,6 +173,7 @@ export function AdminAccountManagement({ active }: { active: boolean }) {
               const badge = accountStatus(account);
               const suspended = Boolean(account.admin_suspended_until && new Date(account.admin_suspended_until).getTime() > Date.now());
               const hasSuspensionRecord = Boolean(account.admin_suspended_until);
+              const deletionRestorable = Boolean(account.deletion_purge_after && new Date(account.deletion_purge_after).getTime() > Date.now());
               return <article key={account.user_id} className="grid gap-4 px-4 py-5 sm:px-5 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2.5">
@@ -195,10 +186,10 @@ export function AdminAccountManagement({ active }: { active: boolean }) {
                     <span>Inscrit le {new Date(account.created_at).toLocaleDateString('fr-FR')}</span>
                   </div>
                   {suspended && <p className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-amber-800 dark:text-amber-200"><Clock3 size={13} />Fin de suspension : {new Date(account.admin_suspended_until!).toLocaleString('fr-FR')}{account.admin_suspension_reason ? ` · ${account.admin_suspension_reason}` : ''}</p>}
-                  {account.admin_deletion_pending && <p className="mt-2 text-xs font-semibold text-orange-800 dark:text-orange-200">Le compte est bloqué. La suppression a échoué ou doit être reprise.</p>}
+                  {account.admin_deletion_pending && <p className="mt-2 text-xs font-semibold text-orange-800 dark:text-orange-200">Suppression définitive prévue le {account.deletion_purge_after ? new Date(account.deletion_purge_after).toLocaleString('fr-FR') : 'délai à vérifier'}.</p>}
                 </div>
                 <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap lg:justify-end">
-                  {account.admin_deletion_pending ? <button type="button" onClick={() => setDialog({ account, action: 'delete' })} className="col-span-2 inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-[#c62d63] px-3 text-xs font-extrabold text-white transition hover:bg-[#ad2254]"><Trash2 size={15} />Reprendre la suppression</button> : <>
+                  {account.admin_deletion_pending ? deletionRestorable ? <button type="button" onClick={() => setDialog({ account, action: 'restore_delete' })} className="col-span-2 inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-white px-3 text-xs font-extrabold text-emerald-800 transition hover:bg-emerald-50 dark:border-emerald-300/20 dark:bg-white/5 dark:text-emerald-200"><Check size={15} />Annuler et restaurer</button> : <span className="col-span-2 px-2 text-center text-xs font-bold text-orange-800 dark:text-orange-200">Finalisation automatique en cours</span> : <>
                     {account.is_active ? <>
                       <button type="button" onClick={() => setDialog({ account, action: 'block' })} className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-red-200 bg-white px-3 text-xs font-extrabold text-red-700 transition hover:bg-red-50 dark:border-red-300/20 dark:bg-white/5 dark:text-red-200"><Ban size={15} />Bloquer</button>
                       {!hasSuspensionRecord && <button type="button" onClick={() => { setDurationHours(168); setReason(''); setDialog({ account, action: 'suspend' }); }} className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-amber-200 bg-white px-3 text-xs font-extrabold text-amber-800 transition hover:bg-amber-50 dark:border-amber-300/20 dark:bg-white/5 dark:text-amber-200"><Clock3 size={15} />Suspendre</button>}
@@ -223,7 +214,7 @@ export function AdminAccountManagement({ active }: { active: boolean }) {
       {dialog && <div className="fixed inset-0 z-[120] flex items-end justify-center bg-black/45 p-3 sm:items-center sm:p-6" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !working) setDialog(null); }}>
         <section role="dialog" aria-modal="true" aria-labelledby="account-action-title" className="max-h-[min(92dvh,780px)] w-full max-w-lg overflow-y-auto rounded-[28px] bg-white p-5 shadow-[0_28px_100px_rgba(0,0,0,.28)] dark:bg-[#211f27] sm:p-7">
           <div className="flex items-start justify-between gap-4">
-            <div><p className="text-xs font-black uppercase tracking-[.18em] text-[#ec3b78]">{dialog.action === 'delete' ? 'Action irréversible' : 'Contrôle du compte'}</p><h2 id="account-action-title" className="mt-2 font-serif text-2xl">{dialogTitle}</h2></div>
+            <div><p className="text-xs font-black uppercase tracking-[.18em] text-[#ec3b78]">{dialog.action === 'delete' ? 'Délai de sécurité · 24 h' : 'Contrôle du compte'}</p><h2 id="account-action-title" className="mt-2 font-serif text-2xl">{dialogTitle}</h2></div>
             <button type="button" aria-label="Fermer" disabled={working} onClick={() => setDialog(null)} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#f5f2ef] text-[#766b64] hover:bg-[#eee8e4] disabled:opacity-50 dark:bg-white/10 dark:text-white"><X size={18} /></button>
           </div>
           <p className="mt-4 text-sm font-bold">{dialog.account.full_name || 'Profil à compléter'}</p>
@@ -233,15 +224,17 @@ export function AdminAccountManagement({ active }: { active: boolean }) {
             <label className="block text-sm font-bold">Durée de suspension<select value={durationHours} onChange={(event) => setDurationHours(Number(event.target.value))} className="mt-2 h-12 w-full rounded-xl border border-[#e7ded8] bg-white px-3 text-sm outline-none focus:border-[#ec3b78] dark:border-white/10 dark:bg-[#17161b] dark:text-white"><option value={24}>24 heures</option><option value={168}>7 jours</option><option value={720}>30 jours</option></select></label>
             <label className="block text-sm font-bold">Motif <span className="font-normal text-[#8d8179]">(facultatif)</span><textarea value={reason} onChange={(event) => setReason(event.target.value.slice(0, 500))} rows={3} maxLength={500} placeholder="Motif interne de la suspension" className="mt-2 w-full resize-y rounded-xl border border-[#e7ded8] bg-white p-3 text-sm outline-none focus:border-[#ec3b78] dark:border-white/10 dark:bg-[#17161b] dark:text-white" /></label>
             <p className="rounded-xl bg-amber-50 p-3 text-xs leading-5 text-amber-900 dark:bg-amber-400/10 dark:text-amber-100">La personne sera déconnectée et ne pourra pas se reconnecter pendant cette durée. Son réglage personnel de désactivation sera rétabli à la fin.</p>
-          </div> : dialog.action === 'delete' ? <div className="mt-5 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm leading-6 text-red-900 dark:border-red-300/20 dark:bg-red-400/10 dark:text-red-100">
-            <p className="font-extrabold">Cette action efface définitivement les données du membre :</p><p className="mt-1">profil, photos et stories, conversations, messages, signalements, préférences et données de compte liées.</p><p className="mt-3 font-bold">La confirmation de réussite ne s’affichera qu’après la suppression complète des données et des fichiers.</p>
+          </div> : dialog.action === 'delete' ? <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-950 dark:border-amber-300/20 dark:bg-amber-400/10 dark:text-amber-100">
+            <p className="font-extrabold">Le compte sera verrouillé immédiatement.</p><p className="mt-1">Tu auras 24 heures pour l’annuler et le restaurer. Passé ce délai, la suppression définitive de ses données et fichiers commencera automatiquement.</p>
+          </div> : dialog.action === 'restore_delete' ? <div className="mt-5 rounded-2xl bg-emerald-50 p-4 text-sm leading-6 text-emerald-950 dark:bg-emerald-400/10 dark:text-emerald-100">
+            <p className="font-extrabold">La suppression en attente sera annulée.</p><p className="mt-1">Le compte retrouvera son état précédent et pourra à nouveau se connecter si son état antérieur le permet.</p>
           </div> : <p className="mt-5 rounded-2xl bg-[#f7f4f1] p-4 text-sm leading-6 text-[#62574f] dark:bg-white/5 dark:text-white/70">{dialog.action === 'block' ? 'La connexion sera bloquée jusqu’à ce qu’un administrateur débloque le compte.' : dialog.action === 'unblock' ? 'Le compte pourra à nouveau se connecter à ARAS.' : 'La suspension administrative sera levée immédiatement.'}</p>}
 
           <div className="mt-6 grid grid-cols-2 gap-3">
             <button type="button" disabled={working} onClick={() => setDialog(null)} className="h-12 rounded-xl border border-[#e7ded8] bg-white px-4 text-sm font-extrabold text-[#63574f] transition hover:bg-[#faf8f6] disabled:opacity-50 dark:border-white/10 dark:bg-white/5 dark:text-white">Annuler</button>
             <button type="button" disabled={working} onClick={() => void runAction()} className={`inline-flex h-12 items-center justify-center gap-2 rounded-xl px-4 text-sm font-extrabold text-white transition disabled:opacity-60 ${dialog.action === 'delete' ? 'bg-[#be285d] hover:bg-[#a91e50]' : dialog.action === 'suspend' || dialog.action === 'block' ? 'bg-[#ec3b78] hover:bg-[#d72d69]' : 'bg-[#187c63] hover:bg-[#12674f]'}`}>
               {working ? <LoaderCircle size={17} className="animate-spin" /> : dialog.action === 'delete' ? <Trash2 size={16} /> : dialog.action === 'suspend' ? <Clock3 size={16} /> : dialog.action === 'block' ? <ShieldAlert size={16} /> : <Check size={16} />}
-              {working ? 'Traitement…' : dialog.action === 'delete' ? (dialog.account.admin_deletion_pending ? 'Reprendre' : 'Supprimer') : dialog.action === 'suspend' ? 'Suspendre' : dialog.action === 'block' ? 'Bloquer' : dialog.action === 'unblock' ? 'Débloquer' : 'Lever'}
+              {working ? 'Traitement…' : dialog.action === 'delete' ? 'Programmer' : dialog.action === 'restore_delete' ? 'Restaurer' : dialog.action === 'suspend' ? 'Suspendre' : dialog.action === 'block' ? 'Bloquer' : dialog.action === 'unblock' ? 'Débloquer' : 'Lever'}
             </button>
           </div>
         </section>

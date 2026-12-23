@@ -1,0 +1,19 @@
+name: Finalize expired ARAS account deletions
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+jobs:
+  finalize:
+    runs-on: ubuntu-latest
+    environment: ARAS_APPLICATION_URL
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Process one expired deletion step
+        env:
+          ARAS_APPLICATION_URL: ${{ vars.ARAS_APPLICATION_URL }}
+          ACCOUNT_ERASURE_CRON_SECRET: ${{ secrets.ACCOUNT_ERASURE_CRON_SECRET }}
+        run: node scripts/run-account-deletion-cron.mjs
